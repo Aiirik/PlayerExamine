@@ -8,36 +8,69 @@ import com.aiirik.playerexamine.overlay.PlayerExamineOverlay.OverlayTab;
 import com.aiirik.playerexamine.overlay.PlayerExamineOverlay.PanelFrame;
 import java.awt.BorderLayout;
 import java.awt.Cursor;
+import java.awt.GridLayout;
+import java.awt.Point;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import javax.swing.BorderFactory;
 import javax.swing.ImageIcon;
+import javax.swing.JButton;
 import javax.swing.JLabel;
+import javax.swing.JPanel;
+import javax.swing.JScrollPane;
 import javax.swing.JToolTip;
+import javax.swing.ScrollPaneConstants;
 import javax.swing.SwingConstants;
 import javax.swing.SwingUtilities;
 import net.runelite.client.callback.ClientThread;
+import net.runelite.client.ui.ColorScheme;
 import net.runelite.client.ui.PluginPanel;
 import net.runelite.client.util.LinkBrowser;
 
 public final class PlayerExaminePanel extends PluginPanel
 {
-	private static final String EMPTY_TEXT = "<html><center>Examine a player and click<br>the overlay arrow.</center></html>";
+	private static final String EMPTY_TEXT = "<html><center>Examine yourself or move a<br>player examine here.</center></html>";
+	private static final String LOGIN_TEXT = "Log in to examine players.";
 	private final PlayerExaminePlugin plugin;
 	private final PlayerExamineOverlay overlay;
 	private final ClientThread clientThread;
+	private final JButton clearButton = new JButton("Clear");
+	private final JButton examineSelfButton = new JButton("Examine self");
 	private final InspectionLabel inspectionLabel = new InspectionLabel();
+	private final JScrollPane scrollPane = new JScrollPane();
 	private PanelFrame frame;
 	private boolean refreshQueued;
 	private boolean refreshAgain;
 
 	public PlayerExaminePanel(PlayerExaminePlugin plugin, PlayerExamineOverlay overlay, ClientThread clientThread)
 	{
+		super(false);
 		this.plugin = plugin;
 		this.overlay = overlay;
 		this.clientThread = clientThread;
-		setLayout(new BorderLayout());
-		add(inspectionLabel, BorderLayout.CENTER);
+		setBackground(ColorScheme.DARK_GRAY_COLOR);
+		setBorder(BorderFactory.createEmptyBorder(BORDER_OFFSET, BORDER_OFFSET, BORDER_OFFSET, BORDER_OFFSET));
+		setLayout(new BorderLayout(0, BORDER_OFFSET));
+
+		clearButton.setEnabled(false);
+		clearButton.addActionListener(event -> plugin.clearInspector());
+		examineSelfButton.setEnabled(plugin.canExamineSelf());
+		examineSelfButton.addActionListener(event -> plugin.examineSelfInPanel());
+		JPanel actions = new JPanel(new GridLayout(1, 2, BORDER_OFFSET, 0));
+		actions.setOpaque(false);
+		actions.add(clearButton);
+		actions.add(examineSelfButton);
+		add(actions, BorderLayout.NORTH);
+
+		JPanel content = new JPanel(new BorderLayout());
+		content.setOpaque(false);
+		content.add(inspectionLabel, BorderLayout.NORTH);
+		scrollPane.setBorder(BorderFactory.createEmptyBorder());
+		scrollPane.setOpaque(false);
+		scrollPane.setHorizontalScrollBarPolicy(ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
+		scrollPane.setViewportView(content);
+		scrollPane.getViewport().setOpaque(false);
+		add(scrollPane, BorderLayout.CENTER);
 	}
 
 	@Override
@@ -49,9 +82,12 @@ public final class PlayerExaminePanel extends PluginPanel
 	public void refresh()
 	{
 		PlayerExamineData data = plugin.getPanelData();
+		clearButton.setEnabled(data != null);
+		examineSelfButton.setEnabled(plugin.canExamineSelf());
 		if (data == null)
 		{
 			setFrame(null);
+			inspectionLabel.setText(examineSelfButton.isEnabled() ? EMPTY_TEXT : LOGIN_TEXT);
 			return;
 		}
 		if (!isShowing())
@@ -101,9 +137,17 @@ public final class PlayerExaminePanel extends PluginPanel
 		{
 			return;
 		}
+		boolean changedInspection = this.frame == null || !this.frame.isFor(plugin.getPanelData());
 		this.frame = frame;
 		inspectionLabel.setIcon(frame == null ? null : new ImageIcon(frame.getImage()));
-		inspectionLabel.setText(frame == null ? EMPTY_TEXT : null);
+		if (frame != null)
+		{
+			inspectionLabel.setText(null);
+		}
+		if (changedInspection)
+		{
+			scrollPane.getViewport().setViewPosition(new Point());
+		}
 		if (frame == null)
 		{
 			inspectionLabel.setCursor(Cursor.getDefaultCursor());

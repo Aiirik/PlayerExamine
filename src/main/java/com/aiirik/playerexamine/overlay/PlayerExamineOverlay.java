@@ -17,20 +17,18 @@ import java.awt.Rectangle;
 import java.awt.RenderingHints;
 import java.awt.Shape;
 import java.awt.Stroke;
-import java.awt.font.LineBreakMeasurer;
-import java.awt.font.TextAttribute;
 import java.awt.geom.Path2D;
 import java.awt.geom.RoundRectangle2D;
 import java.awt.image.BufferedImage;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
-import java.text.AttributedString;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.regex.Pattern;
 import javax.inject.Inject;
 import net.runelite.api.Client;
 import net.runelite.api.Experience;
@@ -44,6 +42,7 @@ import net.runelite.client.game.ItemStats;
 import net.runelite.client.game.SkillIconManager;
 import net.runelite.client.config.ConfigManager;
 import net.runelite.client.config.RuneLiteConfig;
+import net.runelite.client.ui.ColorScheme;
 import net.runelite.client.ui.FontManager;
 import net.runelite.client.ui.overlay.Overlay;
 import net.runelite.client.ui.overlay.OverlayLayer;
@@ -61,11 +60,13 @@ public class PlayerExamineOverlay extends Overlay
 	private static final int BASE_FRAME_HEIGHT = 248;
 	private static final int TITLE_BAR_HEIGHT = 18;
 	private static final int SIDEBAR_PADDING = 8;
-	private static final int SIDEBAR_ROW_PADDING = 6;
-	private static final int SIDEBAR_ICON_SIZE = 34;
-	private static final int SIDEBAR_ICON_GAP = 8;
-	private static final int SIDEBAR_TAB_HEIGHT = 20;
-	private static final String SIDEBAR_PRICE_SEPARATOR = "  |  ";
+	private static final int SIDEBAR_GAP = 4;
+	private static final int SIDEBAR_ICON_SIZE = 30;
+	private static final int SIDEBAR_ICON_GAP = 6;
+	private static final int SIDEBAR_TAB_HEIGHT = 18;
+	private static final String SIDEBAR_PRICE_SEPARATOR = " | ";
+	private static final String SIDEBAR_TOTAL_LABEL = "Total  ";
+	private static final Pattern TOOLTIP_COLOR_TAG = Pattern.compile("</?col(?:=[0-9a-fA-F]{6})?>");
 	private static final EquipmentSlot[] EQUIPMENT_SLOTS = EquipmentSlot.values();
 	private static final int TAB_BAR_Y = 21;
 	private static final int TAB_BAR_HEIGHT = 15;
@@ -80,9 +81,11 @@ public class PlayerExamineOverlay extends Overlay
 	private static final int SLOT_INSET_X = 4;
 	private static final int SLOT_INSET_Y = 3;
 	private static final int FOOTER_BOTTOM_MARGIN = 5;
+	private static final int FOOTER_BUTTON_MIN_TEXT_MARGIN = 2;
 	private static final int FOOTER_TOP_MARGIN = 4;
 	private static final int FOOTER_LINE_GAP = 1;
 	private static final int FOOTER_SIDE_PADDING = 12;
+	private static final String FOOTER_PRICE_SEPARATOR = "  |  ";
 	private static final int SLOT_GRID_BOTTOM = GRID_START_Y + (4 * (SLOT_SIZE + SLOT_GAP_Y)) + SLOT_SIZE;
 	private static final int LIST_START_Y = 43;
 	private static final int LIST_SIDE_PADDING = 8;
@@ -197,6 +200,7 @@ public class PlayerExamineOverlay extends Overlay
 	public PanelFrame renderPanel(PlayerExamineData data, int width)
 	{
 		PlayerHiscoreData hiscoreData = plugin.getCurrentHiscoreData();
+		boolean plain = config.removeSidePanelTheme();
 		Font nameFont = config.boldOverlayText() ? FontManager.getRunescapeBoldFont() : FontManager.getRunescapeFont();
 		PlayerExamineConfig.StatsTabMode statsMode = config.statsTabMode();
 		boolean showStatsTab = statsMode != PlayerExamineConfig.StatsTabMode.Off;
@@ -206,7 +210,7 @@ public class PlayerExamineOverlay extends Overlay
 		Graphics2D measurement = new BufferedImage(1, 1, BufferedImage.TYPE_INT_ARGB).createGraphics();
 		try
 		{
-			prepareGraphics(measurement);
+			prepareSidebarGraphics(measurement);
 			layout = buildSidebarLayout(measurement, data, hiscoreData, nameFont, width, tab, statsMode);
 		}
 		finally
@@ -218,8 +222,8 @@ public class PlayerExamineOverlay extends Overlay
 		Graphics2D graphics = image.createGraphics();
 		try
 		{
-			prepareGraphics(graphics);
-			drawSidebar(graphics, data, hiscoreData, nameFont, width, tab, layout);
+			prepareSidebarGraphics(graphics);
+			drawSidebar(graphics, data, hiscoreData, nameFont, width, tab, layout, plain);
 		}
 		finally
 		{
@@ -239,13 +243,38 @@ public class PlayerExamineOverlay extends Overlay
 		{
 			for (SidebarItem item : layout.items)
 			{
-				tooltips.put(item.bounds, String.join("<br>", buildItemTooltips(item.entry)));
+				List<String> lines = buildItemTooltips(item.entry);
+				lines.add(1, formatTooltipStatLine("Slot", item.slotLabel, null));
+				tooltips.put(item.bounds, String.join("<br>", lines));
+			}
+			if (!layout.totals.isEmpty())
+			{
+				List<String> lines = new ArrayList<>();
+				for (FooterLine total : layout.totals)
+				{
+					lines.add(formatTooltipStatLine(total.label, formatTotalValue(total.value), null));
+				}
+				Rectangle bounds = new Rectangle(SIDEBAR_PADDING, layout.totalsY,
+					width - SIDEBAR_PADDING * 2, layout.height - layout.totalsY);
+				tooltips.put(bounds, String.join("<br>", lines));
 			}
 		}
 
-		Color background = config.matchTooltipContainerToTheme() ? applyTooltipTransparency(overlayBackgroundColor()) : null;
-		Color border = config.matchTooltipContainerToTheme() ? applyTooltipTransparency(overlayBorderColor()) : null;
+		if (plain)
+		{
+			tooltips.replaceAll((bounds, text) -> text == null ? null : TOOLTIP_COLOR_TAG.matcher(text).replaceAll(""));
+		}
+		boolean themeTooltips = !plain && config.matchTooltipContainerToTheme();
+		Color background = themeTooltips ? applyTooltipTransparency(overlayBackgroundColor()) : null;
+		Color border = themeTooltips ? applyTooltipTransparency(overlayBorderColor()) : null;
 		return new PanelFrame(image, data, layout, tooltips, background, border);
+	}
+
+	private static void prepareSidebarGraphics(Graphics2D graphics)
+	{
+		graphics.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+		graphics.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_OFF);
+		graphics.setFont(FontManager.getRunescapeFont());
 	}
 
 	private SidebarLayout buildSidebarLayout(Graphics2D graphics, PlayerExamineData data, PlayerHiscoreData hiscoreData,
@@ -253,17 +282,21 @@ public class PlayerExamineOverlay extends Overlay
 	{
 		FontMetrics details = graphics.getFontMetrics();
 		FontMetrics names = graphics.getFontMetrics(nameFont);
-		int headerBottom = SIDEBAR_PADDING * 2 + names.getHeight() + details.getHeight();
+		int headerHeight = Math.max(TITLE_BAR_HEIGHT, names.getHeight());
+		int headerBottom = SIDEBAR_PADDING + headerHeight + SIDEBAR_GAP;
 		Rectangle returnButton = new Rectangle(width - SIDEBAR_PADDING - TITLE_BAR_HEIGHT, SIDEBAR_PADDING,
 			TITLE_BAR_HEIGHT, TITLE_BAR_HEIGHT);
 		TabLayout tabs = statsMode == PlayerExamineConfig.StatsTabMode.Off ? null
 			: buildTabLayout(width, headerBottom, SIDEBAR_TAB_HEIGHT);
-		int contentTop = headerBottom + (tabs == null ? 0 : SIDEBAR_TAB_HEIGHT) + SIDEBAR_PADDING;
+		int contentTop = headerBottom + (tabs == null ? 0 : SIDEBAR_TAB_HEIGHT) + SIDEBAR_GAP;
 		if (tab == OverlayTab.STATS)
 		{
-			StatsLayout stats = buildStatsLayout(graphics, hiscoreData, width,
-				statsMode == PlayerExamineConfig.StatsTabMode.Visual, contentTop);
-			int height = hiscoreData == null ? contentTop + details.getHeight() + SIDEBAR_PADDING : stats.getFrameHeight();
+			boolean showIcons = statsMode == PlayerExamineConfig.StatsTabMode.Visual;
+			graphics.setFont(FontManager.getRunescapeSmallFont());
+			StatsLayout stats = buildStatsLayout(graphics, hiscoreData, width, showIcons, contentTop);
+			int height = hiscoreData == null
+				? contentTop + graphics.getFontMetrics().getHeight() + SIDEBAR_PADDING
+				: stats.getFrameHeight();
 			return new SidebarLayout(returnButton, tabs, stats, List.of(), contentTop, 0, 0, List.of(), height);
 		}
 
@@ -280,13 +313,12 @@ public class PlayerExamineOverlay extends Overlay
 				continue;
 			}
 
-			List<String> nameLines = wrapSidebarName(graphics, getDisplayItemName(entry), nameFont, textWidth);
-			List<FooterLine> prices = buildSidebarItemPrices(entry);
-			int priceLines = countSidebarPriceLines(details, prices, textWidth);
-			int textHeight = nameLines.size() * names.getHeight() + (1 + priceLines) * details.getHeight();
-			int rowHeight = Math.max(SIDEBAR_ICON_SIZE, textHeight) + 2 * SIDEBAR_ROW_PADDING + 1;
+			List<FooterLine> prices = fitSidebarPrices(details, buildSidebarItemPrices(entry), textWidth);
+			int detailLines = Math.max(1, countSidebarPriceLines(details, prices, textWidth));
+			int textHeight = names.getHeight() + detailLines * details.getHeight();
+			int rowHeight = Math.max(SIDEBAR_ICON_SIZE, textHeight) + SIDEBAR_GAP;
 			items.add(new SidebarItem(entry, new Rectangle(SIDEBAR_PADDING, y, rowWidth, rowHeight),
-				nameLines, formatSlotLabel(slot.key), prices));
+				formatSlotLabel(slot.key), prices));
 			y += rowHeight;
 		}
 		if (items.isEmpty())
@@ -296,32 +328,31 @@ public class PlayerExamineOverlay extends Overlay
 		int unavailableSlotsY = 0;
 		if (!config.hideNotVisibleSlots())
 		{
-			unavailableSlotsY = y + SIDEBAR_ROW_PADDING;
+			unavailableSlotsY = y + SIDEBAR_GAP;
 			y = unavailableSlotsY + details.getHeight();
 		}
 
-		List<FooterLine> totals = buildTotalValueLines(data);
-		int totalsY = y + SIDEBAR_PADDING;
-		int totalsHeight = totals.isEmpty() ? 0
-			: (1 + countSidebarPriceLines(details, totals, rowWidth - SIDEBAR_PADDING * 2)) * details.getHeight() + 2 * SIDEBAR_PADDING;
+		int totalsWidth = rowWidth - details.stringWidth(SIDEBAR_TOTAL_LABEL);
+		List<FooterLine> totals = fitSidebarPrices(details, buildTotalValueLines(data), totalsWidth);
+		int totalsY = y + SIDEBAR_GAP;
+		int totalsHeight = totals.isEmpty() ? 0 : countSidebarPriceLines(details, totals, totalsWidth) * details.getHeight() + SIDEBAR_GAP;
 		return new SidebarLayout(returnButton, tabs, null, items, contentTop, unavailableSlotsY, totalsY, totals,
-			totalsY + totalsHeight + (totals.isEmpty() ? 0 : SIDEBAR_PADDING));
+			totalsY + totalsHeight + SIDEBAR_GAP);
 	}
 
-	private static List<String> wrapSidebarName(Graphics2D graphics, String name, Font font, int width)
+	private List<FooterLine> fitSidebarPrices(FontMetrics metrics, List<FooterLine> prices, int width)
 	{
-		AttributedString attributedName = new AttributedString(name);
-		attributedName.addAttribute(TextAttribute.FONT, font);
-		LineBreakMeasurer measurer = new LineBreakMeasurer(attributedName.getIterator(), graphics.getFontRenderContext());
-		List<String> lines = new ArrayList<>();
-		while (measurer.getPosition() < name.length())
+		if (sidebarPricesWidth(metrics, prices) <= width)
 		{
-			int start = measurer.getPosition();
-			int end = measurer.nextOffset(width);
-			lines.add(name.substring(start, end).strip());
-			measurer.setPosition(end);
+			return prices;
 		}
-		return lines;
+
+		List<FooterLine> compact = new ArrayList<>(prices.size());
+		for (FooterLine price : prices)
+		{
+			compact.add(new FooterLine(price.label, price.value, formatCompactValue(price.value), price.color));
+		}
+		return compact;
 	}
 
 	private List<FooterLine> buildSidebarItemPrices(EquipmentEntry entry)
@@ -330,11 +361,13 @@ public class PlayerExamineOverlay extends Overlay
 		List<FooterLine> prices = new ArrayList<>(2);
 		if (config.showGeValue())
 		{
-			prices.add(new FooterLine("GE: " + formatItemValue(itemManager.getItemPriceWithSource(itemId, false)), totalGeTextColor()));
+			long value = itemManager.getItemPriceWithSource(itemId, false);
+			prices.add(new FooterLine("GE", value, formatItemValue(value), totalGeTextColor()));
 		}
 		if (config.showHaValue())
 		{
-			prices.add(new FooterLine("HA: " + formatItemValue(client.getItemDefinition(itemId).getHaPrice()), totalHaTextColor()));
+			long value = client.getItemDefinition(itemId).getHaPrice();
+			prices.add(new FooterLine("HA", value, formatItemValue(value), totalHaTextColor()));
 		}
 		return prices;
 	}
@@ -345,125 +378,148 @@ public class PlayerExamineOverlay extends Overlay
 		{
 			return prices.size();
 		}
-		int inlineWidth = metrics.stringWidth(prices.get(0).getText()) + metrics.stringWidth(SIDEBAR_PRICE_SEPARATOR)
-			+ metrics.stringWidth(prices.get(1).getText());
-		return inlineWidth <= width ? 1 : 2;
+		return sidebarPricesWidth(metrics, prices) <= width ? 1 : 2;
+	}
+
+	private static int sidebarPricesWidth(FontMetrics metrics, List<FooterLine> prices)
+	{
+		if (prices.isEmpty())
+		{
+			return 0;
+		}
+		int width = metrics.stringWidth(prices.get(0).getText());
+		if (prices.size() == 2)
+		{
+			width += metrics.stringWidth(SIDEBAR_PRICE_SEPARATOR) + metrics.stringWidth(prices.get(1).getText());
+		}
+		return width;
 	}
 
 	private void drawSidebar(Graphics2D graphics, PlayerExamineData data, PlayerHiscoreData hiscoreData, Font nameFont,
-		int width, OverlayTab tab, SidebarLayout layout)
+		int width, OverlayTab tab, SidebarLayout layout, boolean plain)
 	{
-		graphics.setColor(applyOverlayTransparency(overlayBackgroundColor()));
-		graphics.fill(createRoundedShape(0, 0, width, layout.height, overlayCornerRadius()));
+		if (!plain)
+		{
+			graphics.setColor(applyOverlayTransparency(overlayBackgroundColor()));
+			graphics.fill(createRoundedShape(0, 0, width, layout.height, overlayCornerRadius()));
+		}
 
 		Font detailFont = graphics.getFont();
+		FontMetrics details = graphics.getFontMetrics();
+		String combat = "Lvl: " + data.getCombatLevel();
+		int combatX = layout.returnButton.x - SIDEBAR_GAP - details.stringWidth(combat);
+		int combatY = SIDEBAR_PADDING + (TITLE_BAR_HEIGHT - details.getHeight()) / 2 + details.getAscent();
+		drawSidebarText(graphics, combat, combatX, combatY, combatTextColor(), plain);
+
 		graphics.setFont(nameFont);
 		FontMetrics names = graphics.getFontMetrics();
-		String title = fitText(graphics, data.getName(), layout.returnButton.x - SIDEBAR_PADDING * 2);
-		drawShadowText(graphics, title, SIDEBAR_PADDING, SIDEBAR_PADDING + names.getAscent(), usernameTextColor());
+		String title = fitText(graphics, data.getName(), combatX - SIDEBAR_PADDING - SIDEBAR_GAP);
+		int nameY = SIDEBAR_PADDING + (TITLE_BAR_HEIGHT - names.getHeight()) / 2 + names.getAscent();
+		drawSidebarText(graphics, title, SIDEBAR_PADDING, nameY, usernameTextColor(), plain);
 		graphics.setFont(detailFont);
-		FontMetrics details = graphics.getFontMetrics();
-		drawShadowText(graphics, "Lvl: " + data.getCombatLevel(), SIDEBAR_PADDING,
-			SIDEBAR_PADDING + names.getHeight() + details.getAscent(), combatTextColor());
-		drawFramedArrow(graphics, layout.returnButton, false, true);
+		drawSidebarReturnButton(graphics, layout.returnButton, plain);
 
 		if (layout.tabs != null)
 		{
-			drawTabs(graphics, layout.tabs, tab);
+			drawTabs(graphics, layout.tabs, tab, plain);
 		}
 		if (layout.stats != null)
 		{
-			drawStats(graphics, layout.stats, width, hiscoreData);
+			graphics.setFont(FontManager.getRunescapeSmallFont());
+			drawStats(graphics, layout.stats, width, width, hiscoreData, plain);
 			return;
 		}
 
 		for (SidebarItem item : layout.items)
 		{
-			drawSidebarItem(graphics, item, nameFont);
+			drawSidebarItem(graphics, item, nameFont, plain);
 		}
 		if (layout.items.isEmpty())
 		{
-			drawShadowText(graphics, "No visible equipment", SIDEBAR_PADDING, layout.contentTop + details.getAscent(), combatTextColor());
+			drawSidebarText(graphics, "No visible equipment", SIDEBAR_PADDING,
+				layout.contentTop + details.getAscent(), combatTextColor(), plain);
 		}
 		if (layout.unavailableSlotsY > 0)
 		{
-			drawShadowText(graphics, "Ammo and ring are not visible", SIDEBAR_PADDING,
-				layout.unavailableSlotsY + details.getAscent(), combatTextColor());
+			drawSidebarText(graphics, "Ammo and ring are not visible", SIDEBAR_PADDING,
+				layout.unavailableSlotsY + details.getAscent(), combatTextColor(), plain);
 		}
 		if (!layout.totals.isEmpty())
 		{
 			int totalWidth = width - SIDEBAR_PADDING * 2;
-			int totalHeight = layout.height - layout.totalsY - SIDEBAR_PADDING;
-			graphics.setColor(applyOverlayTransparency(overlaySlotFillColor()));
-			graphics.fillRect(SIDEBAR_PADDING, layout.totalsY, totalWidth, totalHeight);
-			graphics.setColor(applyOverlayTransparency(overlayBorderColor()));
+			graphics.setColor(plain ? ColorScheme.BORDER_COLOR : applyOverlayTransparency(overlayBorderColor()));
 			graphics.drawLine(SIDEBAR_PADDING, layout.totalsY, SIDEBAR_PADDING + totalWidth - 1, layout.totalsY);
-			int totalX = SIDEBAR_PADDING * 2;
-			int baseline = layout.totalsY + SIDEBAR_PADDING + details.getAscent();
-			drawShadowText(graphics, "Total equipment value", totalX, baseline, usernameTextColor());
-			drawSidebarPrices(graphics, layout.totals, totalX, baseline + details.getHeight(), totalWidth - SIDEBAR_PADDING * 2);
+			int labelWidth = details.stringWidth(SIDEBAR_TOTAL_LABEL);
+			int baseline = layout.totalsY + SIDEBAR_GAP + details.getAscent();
+			drawSidebarText(graphics, SIDEBAR_TOTAL_LABEL, SIDEBAR_PADDING, baseline, usernameTextColor(), plain);
+			drawSidebarPrices(graphics, layout.totals, SIDEBAR_PADDING + labelWidth, baseline, totalWidth - labelWidth, plain);
 		}
 	}
 
-	private void drawSidebarItem(Graphics2D graphics, SidebarItem item, Font nameFont)
+	private void drawSidebarItem(Graphics2D graphics, SidebarItem item, Font nameFont, boolean plain)
 	{
 		Rectangle bounds = item.bounds;
-		Rectangle icon = new Rectangle(bounds.x, bounds.y + (bounds.height - SIDEBAR_ICON_SIZE) / 2,
-			SIDEBAR_ICON_SIZE, SIDEBAR_ICON_SIZE);
-		Color highlight = getValueHighlightColor(item.entry);
-		graphics.setColor(applyOverlayTransparency(overlaySlotFillColor()));
-		graphics.fill(icon);
-		graphics.setColor(applyOverlayTransparency(highlight == null ? overlaySlotBorderColor() : highlight));
-		graphics.drawRect(icon.x, icon.y, icon.width - 1, icon.height - 1);
 		BufferedImage sprite = itemManager.getImage(item.entry.getItemId());
 		if (sprite != null)
 		{
-			Dimension size = fitImage(sprite, icon.width - 4, icon.height - 4);
-			graphics.drawImage(sprite, icon.x + (icon.width - size.width) / 2, icon.y + (icon.height - size.height) / 2,
-				size.width, size.height, null);
+			Dimension size = fitImage(sprite, SIDEBAR_ICON_SIZE, SIDEBAR_ICON_SIZE);
+			int iconX = bounds.x + (SIDEBAR_ICON_SIZE - size.width) / 2;
+			int iconY = bounds.y + (bounds.height - size.height) / 2;
+			graphics.drawImage(sprite, iconX, iconY, size.width, size.height, null);
 		}
 
+		Color highlight = plain ? null : getValueHighlightColor(item.entry);
+		Color itemNameColor = highlight == null ? usernameTextColor() : highlight;
 		int textInset = SIDEBAR_ICON_SIZE + SIDEBAR_ICON_GAP;
 		int textX = bounds.x + textInset;
-		int y = bounds.y + SIDEBAR_ROW_PADDING;
+		int textWidth = bounds.width - textInset;
 		Font detailFont = graphics.getFont();
-		graphics.setFont(nameFont);
-		FontMetrics names = graphics.getFontMetrics();
-		for (String line : item.nameLines)
-		{
-			drawShadowText(graphics, line, textX, y + names.getAscent(), usernameTextColor());
-			y += names.getHeight();
-		}
-		graphics.setFont(detailFont);
 		FontMetrics details = graphics.getFontMetrics();
-		int baseline = y + details.getAscent();
-		drawShadowText(graphics, item.slotLabel, textX, baseline, combatTextColor());
-		drawSidebarPrices(graphics, item.prices, textX, baseline + details.getHeight(), bounds.width - textInset);
+		FontMetrics names = graphics.getFontMetrics(nameFont);
+		int detailLines = Math.max(1, countSidebarPriceLines(details, item.prices, textWidth));
+		int textHeight = names.getHeight() + detailLines * details.getHeight();
+		int y = bounds.y + (bounds.height - textHeight) / 2;
+		graphics.setFont(nameFont);
+		String name = fitText(graphics, getDisplayItemName(item.entry), textWidth);
+		drawSidebarText(graphics, name, textX, y + names.getAscent(), itemNameColor, plain);
+		graphics.setFont(detailFont);
 
-		Color divider = applyOverlayTransparency(overlayBorderColor());
-		graphics.setColor(ColorUtil.colorWithAlpha(divider, divider.getAlpha() / 2));
-		graphics.drawLine(bounds.x, bounds.y + bounds.height - 1, bounds.x + bounds.width - 1, bounds.y + bounds.height - 1);
+		int baseline = y + names.getHeight() + details.getAscent();
+		if (item.prices.isEmpty())
+		{
+			drawSidebarText(graphics, item.slotLabel, textX, baseline, combatTextColor(), plain);
+		}
+		else
+		{
+			drawSidebarPrices(graphics, item.prices, textX, baseline, textWidth, plain);
+		}
 	}
 
-	private void drawSidebarPrices(Graphics2D graphics, List<FooterLine> lines, int x, int baseline, int width)
+	private void drawSidebarPrices(Graphics2D graphics, List<FooterLine> lines, int x, int baseline, int width, boolean plain)
 	{
 		FontMetrics metrics = graphics.getFontMetrics();
 		if (lines.size() == 2 && countSidebarPriceLines(metrics, lines, width) == 1)
 		{
 			FooterLine first = lines.get(0);
 			FooterLine second = lines.get(1);
-			drawShadowText(graphics, first.getText(), x, baseline, first.getColor());
+			drawSidebarText(graphics, first.getText(), x, baseline, first.getColor(), plain);
 			int separatorX = x + metrics.stringWidth(first.getText());
-			drawShadowText(graphics, SIDEBAR_PRICE_SEPARATOR, separatorX, baseline, combatTextColor());
-			drawShadowText(graphics, second.getText(), separatorX + metrics.stringWidth(SIDEBAR_PRICE_SEPARATOR), baseline,
-				second.getColor());
+			drawSidebarText(graphics, SIDEBAR_PRICE_SEPARATOR, separatorX, baseline, combatTextColor(), plain);
+			drawSidebarText(graphics, second.getText(), separatorX + metrics.stringWidth(SIDEBAR_PRICE_SEPARATOR), baseline,
+				second.getColor(), plain);
 			return;
 		}
 		for (FooterLine line : lines)
 		{
-			drawShadowText(graphics, line.getText(), x, baseline, line.getColor());
+			drawSidebarText(graphics, fitText(graphics, line.getText(), width), x, baseline, line.getColor(), plain);
 			baseline += metrics.getHeight();
 		}
+	}
+
+	private void drawSidebarText(Graphics2D graphics, String text, int x, int baseline, Color color, boolean plain)
+	{
+		graphics.setColor(plain ? ColorScheme.TEXT_COLOR : applyTextTransparency(color));
+		graphics.drawString(text, x, baseline);
 	}
 
 	private void prepareGraphics(Graphics2D graphics)
@@ -493,6 +549,9 @@ public class PlayerExamineOverlay extends Overlay
 		PlayerExamineConfig.StatsTabMode statsTabMode = config.statsTabMode();
 		boolean showStatsTab = statsTabMode != PlayerExamineConfig.StatsTabMode.Off;
 		boolean showStatsIcons = statsTabMode == PlayerExamineConfig.StatsTabMode.Visual;
+		boolean showPanelButton = config.panelView();
+		FontMetrics metrics = graphics.getFontMetrics();
+		int lineHeight = metrics.getHeight();
 		int frameWidth = config.overlayWidth();
 		OverlayTab tab = getAvailableTab(showStatsTab);
 		if (overlayMode == PlayerExamineConfig.OverlayMode.List || overlayMode == PlayerExamineConfig.OverlayMode.Hybrid)
@@ -503,13 +562,34 @@ public class PlayerExamineOverlay extends Overlay
 		{
 			frameWidth = Math.max(frameWidth, calculateStatsFrameWidth(graphics, hiscoreData, frameWidth, showStatsIcons));
 		}
+		List<FooterLine> totals = buildTotalValueLines(data);
+		if (showPanelButton)
+		{
+			if (totals.size() == 2)
+			{
+				int inlineWidth = measureInlineFooterWidth(metrics, totals.get(0), totals.get(1)) + FOOTER_SIDE_PADDING * 2;
+				if (inlineWidth <= frameWidth)
+				{
+					frameWidth = Math.max(frameWidth, inlineWidth + TITLE_BAR_HEIGHT);
+				}
+			}
+			for (FooterLine total : totals)
+			{
+				int widthWithButton = metrics.stringWidth(total.getText()) + FOOTER_SIDE_PADDING * 2 + TITLE_BAR_HEIGHT;
+				frameWidth = Math.max(frameWidth, widthWithButton);
+			}
+		}
 		int contentTop = showStatsTab ? CONTENT_TOP_WITH_TABS : CONTENT_TOP_NO_TABS;
 		ContentLayout contentLayout = buildContentLayout(graphics, data, overlayMode, frameWidth, contentTop);
-		FooterLayout footerLayout = buildFooterLayout(graphics, data, contentLayout.getContentBottom(), frameWidth);
+		int footerWidth = showPanelButton ? frameWidth - TITLE_BAR_HEIGHT : frameWidth;
+		int footerBottomMargin = showPanelButton
+			? Math.max(FOOTER_BUTTON_MIN_TEXT_MARGIN, (TITLE_BAR_HEIGHT - lineHeight) / 2)
+			: FOOTER_BOTTOM_MARGIN;
+		FooterLayout footerLayout = buildFooterLayout(metrics, totals, contentLayout.getContentBottom(), footerWidth, footerBottomMargin);
 		TabLayout tabLayout = showStatsTab ? buildTabLayout(frameWidth) : null;
 		StatsLayout statsLayout = showStatsTab ? buildStatsLayout(graphics, hiscoreData, frameWidth, showStatsIcons, contentTop) : StatsLayout.empty(contentTop);
 		boolean statsSelected = tab == OverlayTab.STATS;
-		if (showStatsTab && !statsSelected)
+		if (showStatsTab && !statsSelected && !showPanelButton)
 		{
 			int footerDelta = statsLayout.getFrameHeight() - footerLayout.getFrameHeight();
 			if (footerDelta > 0)
@@ -522,14 +602,28 @@ public class PlayerExamineOverlay extends Overlay
 			: Math.max(Math.max(contentLayout.getFrameHeight(), footerLayout.getFrameHeight()), showStatsTab ? statsLayout.getFrameHeight() : BASE_FRAME_HEIGHT);
 		if (!statsSelected)
 		{
-			contentLayout = contentLayout.withVerticalOffset(calculateEquipmentContentOffset(contentLayout, footerLayout, frameHeight, contentTop));
+			if (showPanelButton)
+			{
+				if (footerLayout.isEmpty())
+				{
+					frameHeight = Math.max(frameHeight, contentLayout.getContentBottom() + FOOTER_TOP_MARGIN + TITLE_BAR_HEIGHT);
+				}
+				else
+				{
+					footerLayout = footerLayout.alignToBottom(frameHeight, lineHeight, footerBottomMargin);
+				}
+			}
+			int contentBottom = footerLayout.isEmpty()
+				? frameHeight - (showPanelButton ? TITLE_BAR_HEIGHT : FOOTER_BOTTOM_MARGIN)
+				: footerLayout.getStartY() - FOOTER_TOP_MARGIN;
+			contentLayout = contentLayout.withVerticalOffset(
+				calculateEquipmentContentOffset(contentLayout, contentBottom, contentTop, !footerLayout.isEmpty()));
 		}
 		Rectangle closeButton = new Rectangle(frameWidth - TITLE_BAR_HEIGHT, 0, TITLE_BAR_HEIGHT, TITLE_BAR_HEIGHT);
 		Rectangle panelButton = new Rectangle();
-		if (config.panelView())
+		if (showPanelButton)
 		{
-			panelButton.setBounds(frameWidth - TITLE_BAR_HEIGHT, frameHeight, TITLE_BAR_HEIGHT, TITLE_BAR_HEIGHT);
-			frameHeight += TITLE_BAR_HEIGHT;
+			panelButton.setBounds(footerWidth, frameHeight - TITLE_BAR_HEIGHT, TITLE_BAR_HEIGHT, TITLE_BAR_HEIGHT);
 		}
 		return new RenderState(data, closeButton, panelButton, contentLayout, footerLayout, statsLayout, tabLayout, tab,
 			new Dimension(frameWidth, frameHeight));
@@ -539,19 +633,20 @@ public class PlayerExamineOverlay extends Overlay
 		RenderState state, java.awt.Point mouse)
 	{
 		int width = state.dimension.width;
+		int footerWidth = state.panelButton.isEmpty() ? width : state.panelButton.x;
 		drawFrame(graphics, data, state, mouse);
 		if (state.tabLayout != null)
 		{
-			drawTabs(graphics, state.tabLayout, state.selectedTab);
+			drawTabs(graphics, state.tabLayout, state.selectedTab, false);
 		}
 		if (state.selectedTab == OverlayTab.STATS)
 		{
-			drawStats(graphics, state.statsLayout, width, hiscoreData);
+			drawStats(graphics, state.statsLayout, width, footerWidth, hiscoreData, false);
 		}
 		else
 		{
 			drawContent(graphics, state.contentLayout, width, mouse);
-			drawFooter(graphics, state.footerLayout, width);
+			drawFooter(graphics, state.footerLayout, footerWidth);
 		}
 	}
 
@@ -630,7 +725,7 @@ public class PlayerExamineOverlay extends Overlay
 			divider.lineTo(frameWidth - 2, panelButton.y);
 			graphics.setColor(border);
 			graphics.draw(divider);
-			drawArrowIcon(graphics, panelInnerBounds, false);
+			drawArrowIcon(graphics, panelInnerBounds, false, applyTextTransparency(xTextColor()));
 		}
 		drawOpeningFlair(graphics, frameWidth, frameHeight);
 	}
@@ -649,22 +744,22 @@ public class PlayerExamineOverlay extends Overlay
 		return config.overlayTransparency() > 0 ? applyOverlayTransparency(color) : color;
 	}
 
-	private void drawFramedArrow(Graphics2D graphics, Rectangle bounds, boolean hovered, boolean left)
+	private void drawSidebarReturnButton(Graphics2D graphics, Rectangle bounds, boolean plain)
 	{
-		graphics.setColor(buttonFill(hovered));
+		graphics.setColor(plain ? ColorScheme.DARKER_GRAY_COLOR : buttonFill(false));
 		graphics.fill(bounds);
-		graphics.setColor(applyOverlayTransparency(overlayBorderColor()));
+		graphics.setColor(plain ? ColorScheme.BORDER_COLOR : applyOverlayTransparency(overlayBorderColor()));
 		graphics.drawRect(bounds.x, bounds.y, bounds.width - 1, bounds.height - 1);
-		drawArrowIcon(graphics, bounds, left);
+		drawArrowIcon(graphics, bounds, true, plain ? ColorScheme.TEXT_COLOR : applyTextTransparency(xTextColor()));
 	}
 
-	private void drawArrowIcon(Graphics2D graphics, Rectangle bounds, boolean left)
+	private void drawArrowIcon(Graphics2D graphics, Rectangle bounds, boolean left, Color color)
 	{
 		int start = bounds.x + (left ? bounds.width - 5 : 4);
 		int end = bounds.x + (left ? 4 : bounds.width - 5);
 		int center = bounds.y + bounds.height / 2;
 		int arrowBase = end + (left ? 4 : -4);
-		graphics.setColor(applyTextTransparency(xTextColor()));
+		graphics.setColor(color);
 		graphics.drawLine(start, center, end, center);
 		graphics.drawLine(end, center, arrowBase, center - 4);
 		graphics.drawLine(end, center, arrowBase, center + 4);
@@ -684,22 +779,25 @@ public class PlayerExamineOverlay extends Overlay
 		return new TabLayout(equipmentTab, statsTab);
 	}
 
-	private void drawTabs(Graphics2D graphics, TabLayout tabLayout, OverlayTab tab)
+	private void drawTabs(Graphics2D graphics, TabLayout tabLayout, OverlayTab tab, boolean plain)
 	{
 		Rectangle equipmentTab = tabLayout.getEquipmentTab();
 		Rectangle statsTab = tabLayout.getStatsTab();
-		drawTabButton(graphics, equipmentTab, tab == OverlayTab.EQUIPMENT, "Equipment");
-		drawTabButton(graphics, statsTab, tab == OverlayTab.STATS, "Stats");
+		drawTabButton(graphics, equipmentTab, tab == OverlayTab.EQUIPMENT, "Equipment", plain);
+		drawTabButton(graphics, statsTab, tab == OverlayTab.STATS, "Stats", plain);
 	}
 
-	private void drawTabButton(Graphics2D graphics, Rectangle bounds, boolean selected, String text)
+	private void drawTabButton(Graphics2D graphics, Rectangle bounds, boolean selected, String text, boolean plain)
 	{
-		graphics.setColor(applyOverlayTransparency(selected ? overlaySlotFillColor() : overlaySlotEmptyColor()));
+		Color fill = plain ? (selected ? ColorScheme.MEDIUM_GRAY_COLOR : ColorScheme.DARKER_GRAY_COLOR)
+			: applyOverlayTransparency(selected ? overlaySlotFillColor() : overlaySlotEmptyColor());
+		graphics.setColor(fill);
 		graphics.fillRect(bounds.x, bounds.y, bounds.width, bounds.height);
-		graphics.setColor(applyOverlayTransparency(selected ? overlaySlotHoverColor() : overlaySlotBorderColor()));
+		graphics.setColor(plain ? ColorScheme.BORDER_COLOR
+			: applyOverlayTransparency(selected ? overlaySlotHoverColor() : overlaySlotBorderColor()));
 		graphics.drawRect(bounds.x, bounds.y, bounds.width, bounds.height);
 		Rectangle textBounds = new Rectangle(bounds.x, bounds.y + 2, bounds.width, Math.max(0, bounds.height - 2));
-		drawCenteredShadowText(graphics, text, textBounds, selected ? activeTabTextColor() : inactiveTabTextColor());
+		drawCenteredShadowText(graphics, text, textBounds, selected ? activeTabTextColor() : inactiveTabTextColor(), plain);
 	}
 
 	private void drawOpeningFlair(Graphics2D graphics, int frameWidth, int frameHeight)
@@ -888,26 +986,28 @@ public class PlayerExamineOverlay extends Overlay
 		return Math.max(BASE_FRAME_HEIGHT, totalLevelY + metrics.getHeight() + FOOTER_BOTTOM_MARGIN);
 	}
 
-	private void drawStats(Graphics2D graphics, StatsLayout layout, int frameWidth, PlayerHiscoreData hiscoreData)
+	private void drawStats(Graphics2D graphics, StatsLayout layout, int frameWidth, int footerWidth,
+		PlayerHiscoreData hiscoreData, boolean plain)
 	{
 		FontMetrics metrics = graphics.getFontMetrics();
 		int topY = layout.getContentTop();
 		if (layout.isLoading() || layout.isUnavailable() || hiscoreData == null)
 		{
 			String message = layout.isLoading() ? "Looking up hiscores..." : "Hiscores unavailable";
-			drawCenteredShadowText(graphics, message, new Rectangle(0, topY, frameWidth, metrics.getHeight()), combatTextColor());
+			drawCenteredShadowText(graphics, message, new Rectangle(0, topY, frameWidth, metrics.getHeight()), combatTextColor(), plain);
 			return;
 		}
 
 		for (StatCell cell : layout.getCells())
 		{
-			drawStatCell(graphics, cell, layout.isShowIcons());
+			drawStatCell(graphics, cell, layout.isShowIcons(), plain);
 		}
 
-		drawCenteredShadowText(graphics, layout.getTotalLevelText(), new Rectangle(0, layout.getTotalLevelY(), frameWidth, metrics.getHeight()), statsLevelTextColor());
+		drawCenteredShadowText(graphics, layout.getTotalLevelText(),
+			new Rectangle(0, layout.getTotalLevelY(), footerWidth, metrics.getHeight()), statsLevelTextColor(), plain);
 	}
 
-	private void drawStatCell(Graphics2D graphics, StatCell cell, boolean showIcons)
+	private void drawStatCell(Graphics2D graphics, StatCell cell, boolean showIcons, boolean plain)
 	{
 		FontMetrics metrics = graphics.getFontMetrics();
 		Rectangle bounds = cell.getBounds();
@@ -933,7 +1033,7 @@ public class PlayerExamineOverlay extends Overlay
 
 			int valueX = groupX + STATS_ICON_SIZE + STATS_ICON_GAP;
 			int valueBaseline = groupY + ((groupHeight - metrics.getHeight()) / 2) + metrics.getAscent();
-			drawShadowText(graphics, value, valueX, valueBaseline, statsLevelTextColor());
+			drawShadowText(graphics, value, valueX, valueBaseline, statsLevelTextColor(), plain);
 			return;
 		}
 
@@ -942,8 +1042,8 @@ public class PlayerExamineOverlay extends Overlay
 		int labelWidth = metrics.stringWidth(label);
 		int availableValueWidth = Math.max(0, bounds.width - labelWidth);
 		String fittedValue = fitText(graphics, value, availableValueWidth);
-		drawShadowText(graphics, label, bounds.x, baseline, statsLabelTextColor());
-		drawShadowText(graphics, fittedValue, bounds.x + labelWidth, baseline, statsLevelTextColor());
+		drawShadowText(graphics, label, bounds.x, baseline, statsLabelTextColor(), plain);
+		drawShadowText(graphics, fittedValue, bounds.x + labelWidth, baseline, statsLevelTextColor(), plain);
 	}
 
 	private int measureStatCellWidth(FontMetrics metrics, PlayerHiscoreData.Skill skill, int level, boolean showIcons)
@@ -1094,7 +1194,7 @@ public class PlayerExamineOverlay extends Overlay
 		return ContentLayout.forRows(slots, rows, rows.isEmpty() ? contentTop : currentY - 1);
 	}
 
-	private int calculateEquipmentContentOffset(ContentLayout contentLayout, FooterLayout footerLayout, int frameHeight, int contentTop)
+	private int calculateEquipmentContentOffset(ContentLayout contentLayout, int availableBottom, int contentTop, boolean hasFooter)
 	{
 		if (contentLayout.isListMode())
 		{
@@ -1107,10 +1207,6 @@ public class PlayerExamineOverlay extends Overlay
 			return 0;
 		}
 
-		boolean hasFooter = !footerLayout.isEmpty();
-		int availableBottom = hasFooter
-			? footerLayout.getStartY() - FOOTER_TOP_MARGIN
-			: frameHeight - FOOTER_BOTTOM_MARGIN;
 		int availableHeight = availableBottom - contentTop;
 		if (availableHeight <= contentHeight)
 		{
@@ -1679,30 +1775,34 @@ public class PlayerExamineOverlay extends Overlay
 		ASPEED
 	}
 
-	private FooterLayout buildFooterLayout(Graphics2D graphics, PlayerExamineData data, int contentBottom, int frameWidth)
+	private FooterLayout buildFooterLayout(FontMetrics metrics, List<FooterLine> totals, int contentBottom, int footerWidth,
+		int bottomMargin)
 	{
-		List<FooterLine> totals = buildTotalValueLines(data);
 		if (totals.isEmpty())
 		{
 			return FooterLayout.empty(contentBottom);
 		}
 
-		FontMetrics metrics = graphics.getFontMetrics();
 		int lineHeight = metrics.getHeight();
 		int footerStartY = contentBottom + FOOTER_TOP_MARGIN;
 		FooterLine first = totals.get(0);
 		if (totals.size() == 1)
 		{
-			return FooterLayout.single(first, footerStartY, lineHeight, FOOTER_BOTTOM_MARGIN);
+			return FooterLayout.single(first, footerStartY, lineHeight, bottomMargin);
 		}
 
 		FooterLine second = totals.get(1);
-		int inlineWidth = metrics.stringWidth(first.getText()) + metrics.stringWidth("  |  ") + metrics.stringWidth(second.getText());
-		if (inlineWidth <= frameWidth - FOOTER_SIDE_PADDING * 2)
+		int inlineWidth = measureInlineFooterWidth(metrics, first, second);
+		if (inlineWidth <= footerWidth - FOOTER_SIDE_PADDING * 2)
 		{
-			return FooterLayout.inline(first, second, footerStartY, lineHeight, FOOTER_BOTTOM_MARGIN);
+			return FooterLayout.inline(first, second, footerStartY, lineHeight, bottomMargin);
 		}
-		return FooterLayout.stacked(first, second, footerStartY, lineHeight, FOOTER_LINE_GAP, FOOTER_BOTTOM_MARGIN);
+		return FooterLayout.stacked(first, second, footerStartY, lineHeight, FOOTER_LINE_GAP, bottomMargin);
+	}
+
+	private static int measureInlineFooterWidth(FontMetrics metrics, FooterLine left, FooterLine right)
+	{
+		return metrics.stringWidth(left.getText()) + metrics.stringWidth(FOOTER_PRICE_SEPARATOR) + metrics.stringWidth(right.getText());
 	}
 
 	private List<FooterLine> buildTotalValueLines(PlayerExamineData data)
@@ -1738,11 +1838,11 @@ public class PlayerExamineOverlay extends Overlay
 		List<FooterLine> totals = new ArrayList<>(2);
 		if (showGe)
 		{
-			totals.add(new FooterLine("GE: " + formatTotalValue(geTotal), totalGeTextColor()));
+			totals.add(new FooterLine("GE", geTotal, formatTotalValue(geTotal), totalGeTextColor()));
 		}
 		if (showHa)
 		{
-			totals.add(new FooterLine("HA: " + formatTotalValue(haTotal), totalHaTextColor()));
+			totals.add(new FooterLine("HA", haTotal, formatTotalValue(haTotal), totalHaTextColor()));
 		}
 		return totals;
 	}
@@ -1761,7 +1861,8 @@ public class PlayerExamineOverlay extends Overlay
 			int currentY = startY;
 			for (FooterLine line : footerLayout.getLines())
 			{
-				drawCenteredShadowText(graphics, line.getText(), new Rectangle(0, currentY, frameWidth, metrics.getHeight()), line.getColor());
+				drawCenteredShadowText(graphics, line.getText(), new Rectangle(0, currentY, frameWidth, metrics.getHeight()),
+					line.getColor(), false);
 				currentY += metrics.getHeight() + FOOTER_LINE_GAP;
 			}
 			return;
@@ -1782,14 +1883,14 @@ public class PlayerExamineOverlay extends Overlay
 
 		FooterLine line = footerLayout.getLines().get(0);
 		int lineY = footerLayout.getStartY();
-		drawCenteredShadowText(graphics, line.getText(), new Rectangle(0, lineY, frameWidth, metrics.getHeight()), line.getColor());
+		drawCenteredShadowText(graphics, line.getText(), new Rectangle(0, lineY, frameWidth, metrics.getHeight()),
+			line.getColor(), false);
 	}
 
 	private void drawCenteredInlineFooter(Graphics2D graphics, FooterLine left, FooterLine right, int y, FontMetrics metrics, int frameWidth)
 	{
-		String separator = "  |  ";
 		int leftWidth = metrics.stringWidth(left.getText());
-		int separatorWidth = metrics.stringWidth(separator);
+		int separatorWidth = metrics.stringWidth(FOOTER_PRICE_SEPARATOR);
 		int rightWidth = metrics.stringWidth(right.getText());
 		int totalWidth = leftWidth + separatorWidth + rightWidth;
 		int x = (frameWidth - totalWidth) / 2;
@@ -1797,7 +1898,7 @@ public class PlayerExamineOverlay extends Overlay
 
 		drawShadowText(graphics, left.getText(), x, baseline, left.getColor());
 		x += leftWidth;
-		drawShadowText(graphics, separator, x, baseline, combatTextColor());
+		drawShadowText(graphics, FOOTER_PRICE_SEPARATOR, x, baseline, combatTextColor());
 		x += separatorWidth;
 		drawShadowText(graphics, right.getText(), x, baseline, right.getColor());
 	}
@@ -1962,6 +2063,12 @@ public class PlayerExamineOverlay extends Overlay
 			}
 
 			return new FooterLayout(lines, inlinePair, stacked, startY + delta, frameHeight + delta);
+		}
+
+		FooterLayout alignToBottom(int frameHeight, int lineHeight, int bottomMargin)
+		{
+			int textHeight = stacked ? 2 * lineHeight + FOOTER_LINE_GAP : lineHeight;
+			return new FooterLayout(lines, inlinePair, stacked, frameHeight - bottomMargin - textHeight, frameHeight);
 		}
 
 		boolean isEmpty()
@@ -2225,12 +2332,16 @@ public class PlayerExamineOverlay extends Overlay
 
 	private static final class FooterLine
 	{
+		private final String label;
+		private final long value;
 		private final String text;
 		private final Color color;
 
-		private FooterLine(String text, Color color)
+		private FooterLine(String label, long value, String formattedValue, Color color)
 		{
-			this.text = text;
+			this.label = label;
+			this.value = value;
+			this.text = label + ": " + formattedValue;
 			this.color = color;
 		}
 
@@ -2999,21 +3110,26 @@ public class PlayerExamineOverlay extends Overlay
 
 	private void drawShadowText(Graphics2D graphics, String text, int x, int y, Color color)
 	{
-		if (textShadowEnabled())
+		drawShadowText(graphics, text, x, y, color, false);
+	}
+
+	private void drawShadowText(Graphics2D graphics, String text, int x, int y, Color color, boolean plain)
+	{
+		if (!plain && textShadowEnabled())
 		{
 			graphics.setColor(applyTextTransparency(new Color(16, 12, 8)));
 			graphics.drawString(text, x + 1, y + 1);
 		}
-		graphics.setColor(applyTextTransparency(color));
+		graphics.setColor(plain ? ColorScheme.TEXT_COLOR : applyTextTransparency(color));
 		graphics.drawString(text, x, y);
 	}
 
-	private void drawCenteredShadowText(Graphics2D graphics, String text, Rectangle bounds, Color color)
+	private void drawCenteredShadowText(Graphics2D graphics, String text, Rectangle bounds, Color color, boolean plain)
 	{
 		FontMetrics metrics = graphics.getFontMetrics();
 		int x = bounds.x + (bounds.width - metrics.stringWidth(text)) / 2;
 		int y = bounds.y + ((bounds.height - metrics.getHeight()) / 2) + metrics.getAscent();
-		drawShadowText(graphics, text, x, y, color);
+		drawShadowText(graphics, text, x, y, color, plain);
 	}
 
 	private void drawCloseButtonIcon(Graphics2D graphics, Rectangle bounds, Color color)
@@ -3366,15 +3482,13 @@ public class PlayerExamineOverlay extends Overlay
 	{
 		private final EquipmentEntry entry;
 		private final Rectangle bounds;
-		private final List<String> nameLines;
 		private final String slotLabel;
 		private final List<FooterLine> prices;
 
-		private SidebarItem(EquipmentEntry entry, Rectangle bounds, List<String> nameLines, String slotLabel, List<FooterLine> prices)
+		private SidebarItem(EquipmentEntry entry, Rectangle bounds, String slotLabel, List<FooterLine> prices)
 		{
 			this.entry = entry;
 			this.bounds = bounds;
-			this.nameLines = nameLines;
 			this.slotLabel = slotLabel;
 			this.prices = prices;
 		}

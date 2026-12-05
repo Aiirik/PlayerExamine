@@ -5,10 +5,11 @@ import java.util.List;
 
 final class PlayerExamineChangelog
 {
-	static final String VERSION = "1.5.0";
+	static final String VERSION = "1.4.0";
 
 	private static final List<String> CHANGES = Arrays.asList(
-			"Added Panel view to move an examine to the RuneLite sidebar");
+			"Added a side panel inspector with default view and theme settings",
+			"Updated support for RuneLite's long item prices");
 
 	private PlayerExamineChangelog()
 	{

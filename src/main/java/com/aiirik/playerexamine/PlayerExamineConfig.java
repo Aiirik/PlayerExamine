@@ -14,6 +14,7 @@ public interface PlayerExamineConfig extends Config
 {
 	String CONFIG_GROUP = "player-examine";
 	String OVERLAY_SECTION = "overlay";
+	String SIDE_PANEL_SECTION = "sidePanel";
 	String OVERLAY_COLORS_SECTION = "overlayColors";
 	String ITEM_INFO_SECTION = "itemInfo";
 	String STATS_HOVER_TOOLTIP_SECTION = "statsHoverTooltip";
@@ -132,6 +133,26 @@ public interface PlayerExamineConfig extends Config
 		}
 	}
 
+	enum DefaultView
+	{
+		Overlay("Overlay"),
+		SidePanel("Side panel"),
+		RememberLast("Remember last");
+
+		private final String label;
+
+		DefaultView(String label)
+		{
+			this.label = label;
+		}
+
+		@Override
+		public String toString()
+		{
+			return label;
+		}
+	}
+
 	enum ValueHighlightThreshold
 	{
 		Off(0, "Off"),
@@ -232,9 +253,16 @@ public interface PlayerExamineConfig extends Config
 	String overlaySection = OVERLAY_SECTION;
 
 	@ConfigSection(
+		name = "Side Panel",
+		description = "Inspector display settings",
+		position = 1
+	)
+	String sidePanelSection = SIDE_PANEL_SECTION;
+
+	@ConfigSection(
 		name = "Item Hover Tooltip",
 		description = "Equipment hover tooltip and wiki settings",
-		position = 1,
+		position = 2,
 		closedByDefault = true
 	)
 	String itemInfoSection = ITEM_INFO_SECTION;
@@ -242,7 +270,7 @@ public interface PlayerExamineConfig extends Config
 	@ConfigSection(
 		name = "Stats Hover Tooltip",
 		description = "Stats tab hover tooltip settings",
-		position = 2,
+		position = 3,
 		closedByDefault = true
 	)
 	String statsHoverTooltipSection = STATS_HOVER_TOOLTIP_SECTION;
@@ -250,7 +278,7 @@ public interface PlayerExamineConfig extends Config
 	@ConfigSection(
 		name = "Overlay Colors",
 		description = "Overlay color settings",
-		position = 3,
+		position = 4,
 		closedByDefault = true
 	)
 	String overlayColorsSection = OVERLAY_COLORS_SECTION;
@@ -258,7 +286,7 @@ public interface PlayerExamineConfig extends Config
 	@ConfigSection(
 		name = "List Style Colors",
 		description = "List and hybrid overlay color settings",
-		position = 4,
+		position = 5,
 		closedByDefault = true
 	)
 	String listStyleColorsSection = LIST_STYLE_COLORS_SECTION;
@@ -266,7 +294,7 @@ public interface PlayerExamineConfig extends Config
 	@ConfigSection(
 		name = "Tooltip Colors",
 		description = "Equipment tooltip color settings",
-		position = 5,
+		position = 6,
 		closedByDefault = true
 	)
 	String tooltipColorsSection = TOOLTIP_COLORS_SECTION;
@@ -274,7 +302,7 @@ public interface PlayerExamineConfig extends Config
 	@ConfigSection(
 		name = "Color Sharing",
 		description = "Named theme side panel settings",
-		position = 6,
+		position = 7,
 		closedByDefault = true
 	)
 	String colorSharingSection = COLOR_SHARING_SECTION;
@@ -282,7 +310,7 @@ public interface PlayerExamineConfig extends Config
 	@ConfigSection(
 		name = "Misc",
 		description = "Miscellaneous display settings",
-		position = 7,
+		position = 8,
 		closedByDefault = true
 	)
 	String miscSection = MISC_SECTION;
@@ -321,6 +349,18 @@ public interface PlayerExamineConfig extends Config
 	default boolean enableColorSharingPanel()
 	{
 		return false;
+	}
+
+	@ConfigItem(
+		keyName = "defaultView",
+		name = "Default view",
+		position = 0,
+		section = OVERLAY_SECTION,
+		description = "Choose where new examines open. If Side panel view is off, they open in the overlay."
+	)
+	default DefaultView defaultView()
+	{
+		return DefaultView.Overlay;
 	}
 
 	@ConfigItem(
@@ -399,14 +439,26 @@ public interface PlayerExamineConfig extends Config
 
 	@ConfigItem(
 		keyName = "panelView",
-		name = "Panel view",
+		name = "Side panel view",
 		position = 6,
 		section = OVERLAY_SECTION,
-		description = "Show an arrow that moves the current examine into the Player Examine sidebar"
+		description = "Enable the side panel and the arrow that moves an examine into it"
 	)
 	default boolean panelView()
 	{
 		return true;
+	}
+
+	@ConfigItem(
+		keyName = "removeSidePanelTheme",
+		name = "Remove theme colors",
+		position = 0,
+		section = SIDE_PANEL_SECTION,
+		description = "Use RuneLite's standard side panel background and neutral text, tabs, and tooltips"
+	)
+	default boolean removeSidePanelTheme()
+	{
+		return false;
 	}
 
 	@ConfigItem(
@@ -500,7 +552,7 @@ public interface PlayerExamineConfig extends Config
 		name = "Value highlight",
 		position = 11,
 		section = OVERLAY_SECTION,
-		description = "Glow equipment slot borders when an item is at or above this GE value"
+		description = "Highlight equipment slot borders in the overlay and item names in the sidebar at or above this GE value"
 	)
 	default ValueHighlightThreshold valueHighlightThreshold()
 	{
@@ -510,7 +562,7 @@ public interface PlayerExamineConfig extends Config
 	@ConfigItem(
 		keyName = "hideNotVisibleSlots",
 		name = "Hide not visible slots",
-		position = 0,
+		position = 9,
 		section = OVERLAY_SECTION,
 		description = "Hide unavailable slots in the overlay and the ammo and ring note in the sidebar"
 	)

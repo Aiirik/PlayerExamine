@@ -1,5 +1,6 @@
 package com.aiirik.playerexamine;
 
+import com.aiirik.playerexamine.PlayerExamineConfig.DefaultView;
 import com.aiirik.playerexamine.model.PlayerExamineData;
 import com.aiirik.playerexamine.model.PlayerHiscoreData;
 import com.aiirik.playerexamine.overlay.PlayerExamineOverlay;
@@ -74,6 +75,7 @@ public class PlayerExaminePlugin extends Plugin
 {
 	private static final Logger log = LoggerFactory.getLogger(PlayerExaminePlugin.class);
 	private static final String EXAMINE_OPTION = "Examine";
+	private static final String LAST_VIEW_KEY = "lastExamineView";
 	private static final String CUSTOM_THEMES_KEY = "customColorThemes";
 	private static final String ACTIVE_SIDE_PANEL_THEME_KEY = "activeSidePanelTheme";
 	private static final Duration HISCORE_CACHE_TTL = Duration.ofMinutes(10);
@@ -180,6 +182,7 @@ public class PlayerExaminePlugin extends Plugin
 	protected void shutDown()
 	{
 		running = false;
+		loggedIn = false;
 		updateInspectorNavigation();
 		if (navigationButton != null)
 		{
@@ -252,6 +255,10 @@ public class PlayerExaminePlugin extends Plugin
 		if ("panelView".equals(event.getKey()))
 		{
 			updateInspectorNavigation();
+			return;
+		}
+		if (LAST_VIEW_KEY.equals(event.getKey()))
+		{
 			return;
 		}
 		if (isInspectionInPanel())
@@ -370,6 +377,7 @@ public class PlayerExaminePlugin extends Plugin
 				{
 					panelInspection = data;
 					clientToolbar.openPanel(inspectorNavigation);
+					rememberView(DefaultView.SidePanel);
 					inspectorPanel.refresh();
 				}
 			});
@@ -383,6 +391,7 @@ public class PlayerExaminePlugin extends Plugin
 		{
 			panelInspection = null;
 			clientToolbar.openPanel(null);
+			rememberView(DefaultView.Overlay);
 			inspectorPanel.refresh();
 		}
 	}
@@ -404,6 +413,7 @@ public class PlayerExaminePlugin extends Plugin
 			if (localPlayer != null)
 			{
 				examinePlayer(localPlayer, true);
+				rememberView(DefaultView.SidePanel);
 			}
 		});
 	}
@@ -715,14 +725,43 @@ public class PlayerExaminePlugin extends Plugin
 			return;
 		}
 
-		examinePlayer(examinedPlayer, false);
+		boolean inPanel = shouldOpenInSidePanel();
+		PlayerExamineData data = examinePlayer(examinedPlayer, inPanel);
+		if (inPanel)
+		{
+			openInspector(data);
+		}
+		else if (config.panelView())
+		{
+			rememberView(DefaultView.Overlay);
+		}
 	}
 
-	private void examinePlayer(Player player, boolean inPanel)
+	private boolean shouldOpenInSidePanel()
+	{
+		if (!config.panelView())
+		{
+			return false;
+		}
+		DefaultView view = config.defaultView();
+		if (view == DefaultView.RememberLast)
+		{
+			return DefaultView.SidePanel.name().equals(configManager.getConfiguration(PlayerExamineConfig.CONFIG_GROUP, LAST_VIEW_KEY));
+		}
+		return view == DefaultView.SidePanel;
+	}
+
+	private void rememberView(DefaultView view)
+	{
+		configManager.setConfiguration(PlayerExamineConfig.CONFIG_GROUP, LAST_VIEW_KEY, view.name());
+	}
+
+	private PlayerExamineData examinePlayer(Player player, boolean inPanel)
 	{
 		PlayerExamineData data = PlayerExamineData.from(player, client);
 		setCurrentData(data, inPanel);
 		startHiscoreLookup(data.getName());
+		return data;
 	}
 
 	@Provides

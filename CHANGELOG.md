@@ -1,19 +1,17 @@
 # Changelog
 
-## 1.5.0 - Unreleased
+## 1.4.0 - Unreleased
 
 ### Features
 
-- Adds a bottom-right arrow to move the current examine to the Player Examine sidebar. The sidebar keeps your selected tab and shows equipment in themed rows with item icons, slot names, GE and HA prices, tooltips, and wiki links.
-- Adds the `Panel view` setting to show or hide the arrow and inspector sidebar button.
+- Adds an arrow beside the overlay's GE and HA totals to move the current examine to the Player Examine sidebar. The sidebar keeps your selected tab and shows compact item rows with icons, GE and HA prices, hover details, and wiki links.
+- Adds **Side panel view** to show or hide the arrow and inspector sidebar button.
+- Adds a default view selector under **Overlay** and an option to use RuneLite's neutral colors under **Side Panel**.
+- Adds **Clear** and **Examine self** to the sidebar, with native-size RuneScape fonts and borderless equipment icons.
 
 ### Fixes
 
 - Makes wiki clicks follow the visible equipment rows in the List and Hybrid layouts.
-
-## 1.4.0 - 1 Oct 2026
-
-### Fixes
 
 - Fixes the plugin failing to build after RuneLite changed item prices to `long` for items worth more than 2,147,483,647 gp.
 
