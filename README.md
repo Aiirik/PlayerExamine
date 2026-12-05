@@ -21,7 +21,9 @@ Player Examine turns player examines into a compact, configurable overlay for ch
 - Opens a movable overlay after examining a player
 - Moves the current examine into the Player Examine side panel with the bottom-right arrow. Hover an item for its full name, slot, and prices in your selected format. The top-right arrow closes the panel and restores the overlay. Turn off **Side panel view** under **Overlay** to hide the inspector and both arrows.
 - Set the default view to **Overlay**, **Side panel**, or **Remember last** under **Overlay**. Under **Side Panel**, enable **Remove theme colors** to use the standard RuneLite background and neutral text.
+- Under **Side Panel**, **Green price text** and **Show equipment slots** are enabled by default. Choose **Default**, **Big**, or **Bigger** for item icons.
 - Use **Examine self** to view your own equipment and stats in the sidebar, or **Clear** to empty the inspector and keep it open.
+- Reopen recent examines from the side panel's **History** button or the overlay's bottom-left list button. **Overlay history button** under **Overlay** and **Examine history** under **Side Panel** each offer **Disabled**, **3**, **5**, or **10**. Both views share the same session history. The larger enabled limit determines how many examines are kept until logout or world hop.
 - Supports `Visual`, `List`, and `Hybrid` equipment layouts
 - Supports an optional stats tab with visual or list-style display
 - Shows item hover tooltips with GE value, HA value, equipment bonuses, compare deltas, and optional wiki links

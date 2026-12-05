@@ -1,6 +1,8 @@
 package com.aiirik.playerexamine;
 
 import com.aiirik.playerexamine.PlayerExamineConfig.DefaultView;
+import com.aiirik.playerexamine.PlayerExamineConfig.HistorySize;
+import com.aiirik.playerexamine.model.ExamineHistory;
 import com.aiirik.playerexamine.model.PlayerExamineData;
 import com.aiirik.playerexamine.model.PlayerHiscoreData;
 import com.aiirik.playerexamine.overlay.PlayerExamineOverlay;
@@ -76,6 +78,8 @@ public class PlayerExaminePlugin extends Plugin
 	private static final Logger log = LoggerFactory.getLogger(PlayerExaminePlugin.class);
 	private static final String EXAMINE_OPTION = "Examine";
 	private static final String LAST_VIEW_KEY = "lastExamineView";
+	private static final String OLD_OVERLAY_HISTORY_KEY = "overlayHistoryButton";
+	private static final String OVERLAY_HISTORY_SIZE_KEY = "overlayHistorySize";
 	private static final String CUSTOM_THEMES_KEY = "customColorThemes";
 	private static final String ACTIVE_SIDE_PANEL_THEME_KEY = "activeSidePanelTheme";
 	private static final Duration HISCORE_CACHE_TTL = Duration.ofMinutes(10);
@@ -126,6 +130,7 @@ public class PlayerExaminePlugin extends Plugin
 	private Gson gson;
 
 	private volatile PlayerExamineData currentData;
+	private volatile PlayerExamineData previousExamine;
 	private volatile PlayerHiscoreData currentHiscoreData;
 	private volatile HiscoreLookupState hiscoreLookupState = HiscoreLookupState.IDLE;
 	private volatile String currentHiscoreName;
@@ -139,6 +144,7 @@ public class PlayerExaminePlugin extends Plugin
 	private NavigationButton inspectorNavigation;
 	private final AtomicLong hiscoreLookupRequestId = new AtomicLong();
 	private final Map<String, CachedHiscoreData> hiscoreCache = new ConcurrentHashMap<>();
+	private final ExamineHistory examineHistory = new ExamineHistory();
 	private final MouseAdapter mouseAdapter = new MouseAdapter()
 	{
 		@Override
@@ -163,6 +169,7 @@ public class PlayerExaminePlugin extends Plugin
 	@Override
 	protected void startUp()
 	{
+		migrateOverlayHistorySetting();
 		running = true;
 		overlayManager.add(overlay);
 		menuManager.get().addPlayerMenuItem(EXAMINE_OPTION);
@@ -193,6 +200,7 @@ public class PlayerExaminePlugin extends Plugin
 		mouseManager.unregisterMouseListener(mouseAdapter);
 		overlayManager.remove(overlay);
 		menuManager.get().removePlayerMenuItem(EXAMINE_OPTION);
+		examineHistory.clear();
 		clearCurrentData();
 		log.debug("Player Examine stopped");
 	}
@@ -202,6 +210,7 @@ public class PlayerExaminePlugin extends Plugin
 	{
 		boolean wasLoggedIn = loggedIn;
 		loggedIn = event.getGameState() == GameState.LOGGED_IN;
+		boolean clearExamine = shouldClearCurrentData(event.getGameState());
 		if (loggedIn)
 		{
 			PlayerExamineUpdateNotice.announceIfNeeded(
@@ -210,11 +219,12 @@ public class PlayerExaminePlugin extends Plugin
 				config,
 				config.disableUpdateNotifications());
 		}
-		else if (shouldClearCurrentData(event.getGameState()))
+		else if (clearExamine)
 		{
+			examineHistory.clear();
 			clearCurrentData();
 		}
-		if (loggedIn != wasLoggedIn)
+		if (loggedIn != wasLoggedIn || clearExamine)
 		{
 			refreshInspector();
 		}
@@ -233,11 +243,9 @@ public class PlayerExaminePlugin extends Plugin
 	@Subscribe
 	public void onProfileChanged(ProfileChanged event)
 	{
+		migrateOverlayHistorySetting();
 		updateInspectorNavigation();
-		if (isInspectionInPanel())
-		{
-			refreshInspector();
-		}
+		updateExamineHistoryLimit();
 	}
 
 	@Subscribe
@@ -257,8 +265,13 @@ public class PlayerExaminePlugin extends Plugin
 			updateInspectorNavigation();
 			return;
 		}
-		if (LAST_VIEW_KEY.equals(event.getKey()))
+		if (LAST_VIEW_KEY.equals(event.getKey()) || OLD_OVERLAY_HISTORY_KEY.equals(event.getKey()))
 		{
+			return;
+		}
+		if ("historySize".equals(event.getKey()) || OVERLAY_HISTORY_SIZE_KEY.equals(event.getKey()))
+		{
+			updateExamineHistoryLimit();
 			return;
 		}
 		if (isInspectionInPanel())
@@ -376,6 +389,7 @@ public class PlayerExaminePlugin extends Plugin
 				if (running && currentData == data && config.panelView() && inspectorNavigation != null)
 				{
 					panelInspection = data;
+					overlay.closeHistory();
 					clientToolbar.openPanel(inspectorNavigation);
 					rememberView(DefaultView.SidePanel);
 					inspectorPanel.refresh();
@@ -427,6 +441,96 @@ public class PlayerExaminePlugin extends Plugin
 				clearCurrentData();
 			}
 		});
+	}
+
+	private void migrateOverlayHistorySetting()
+	{
+		String group = PlayerExamineConfig.CONFIG_GROUP;
+		String previous = configManager.getConfiguration(group, OLD_OVERLAY_HISTORY_KEY);
+		if ("false".equalsIgnoreCase(previous))
+		{
+			configManager.setConfiguration(group, OVERLAY_HISTORY_SIZE_KEY, HistorySize.None.name());
+		}
+		else if ("true".equalsIgnoreCase(previous))
+		{
+			HistorySize previousSize = config.historySize();
+			HistorySize size = previousSize == HistorySize.None ? HistorySize.Five : previousSize;
+			configManager.setConfiguration(group, OVERLAY_HISTORY_SIZE_KEY, size.name());
+		}
+		else
+		{
+			return;
+		}
+		configManager.unsetConfiguration(group, OLD_OVERLAY_HISTORY_KEY);
+	}
+
+	public List<PlayerExamineData> getOverlayExamineHistory()
+	{
+		return examineHistory.newestFirst(config.overlayHistorySize().getLimit());
+	}
+
+	public List<PlayerExamineData> getSidePanelExamineHistory()
+	{
+		return examineHistory.newestFirst(config.historySize().getLimit());
+	}
+
+	public boolean isSidePanelHistoryEnabled()
+	{
+		return config.historySize() != HistorySize.None;
+	}
+
+	public boolean showOverlayHistoryButton()
+	{
+		return config.overlayHistorySize() != HistorySize.None;
+	}
+
+	private int getHistoryRetentionLimit()
+	{
+		return Math.max(config.overlayHistorySize().getLimit(), config.historySize().getLimit());
+	}
+
+	private void updateExamineHistoryLimit()
+	{
+		if (!showOverlayHistoryButton())
+		{
+			overlay.closeHistory();
+		}
+		if (getHistoryRetentionLimit() == 0)
+		{
+			examineHistory.clear();
+		}
+		clientThread.invoke(() ->
+		{
+			examineHistory.trim(getHistoryRetentionLimit());
+			refreshInspector();
+		});
+	}
+
+	public void openPreviousExamine(PlayerExamineData data, boolean inPanel)
+	{
+		clientThread.invoke(() ->
+		{
+			if (!running || !loggedIn || (inPanel && !config.panelView()))
+			{
+				return;
+			}
+			int limit = (inPanel ? config.historySize() : config.overlayHistorySize()).getLimit();
+			if (!examineHistory.newestFirst(limit).contains(data))
+			{
+				return;
+			}
+			ExamineHistory.Entry entry = examineHistory.find(normalizeName(data.getName()), data);
+			if (entry != null)
+			{
+				setCurrentData(data, inPanel, entry);
+				rememberView(inPanel ? DefaultView.SidePanel : DefaultView.Overlay);
+			}
+		});
+	}
+
+	public boolean isPreviousExamine(PlayerExamineData data)
+	{
+		return data != null && previousExamine == data;
 	}
 
 	public boolean isInspectionInPanel()
@@ -727,6 +831,11 @@ public class PlayerExaminePlugin extends Plugin
 
 		boolean inPanel = shouldOpenInSidePanel();
 		PlayerExamineData data = examinePlayer(examinedPlayer, inPanel);
+		int limit = getHistoryRetentionLimit();
+		if (limit > 0)
+		{
+			examineHistory.record(normalizeName(data.getName()), data, currentHiscoreData, limit);
+		}
 		if (inPanel)
 		{
 			openInspector(data);
@@ -734,6 +843,7 @@ public class PlayerExaminePlugin extends Plugin
 		else if (config.panelView())
 		{
 			rememberView(DefaultView.Overlay);
+			refreshInspector();
 		}
 	}
 
@@ -759,8 +869,8 @@ public class PlayerExaminePlugin extends Plugin
 	private PlayerExamineData examinePlayer(Player player, boolean inPanel)
 	{
 		PlayerExamineData data = PlayerExamineData.from(player, client);
-		setCurrentData(data, inPanel);
-		startHiscoreLookup(data.getName());
+		setCurrentData(data, inPanel, null);
+		startHiscoreLookup(data);
 		return data;
 	}
 
@@ -790,15 +900,24 @@ public class PlayerExaminePlugin extends Plugin
 		return hiscoreLookupState;
 	}
 
-	private void setCurrentData(PlayerExamineData data, boolean inPanel)
+	private void setCurrentData(PlayerExamineData data, boolean inPanel, ExamineHistory.Entry previous)
 	{
 		boolean wasInPanel = panelInspection != null;
+		overlay.closeHistory();
 		hiscoreLookupRequestId.incrementAndGet();
 		currentData = data;
 		panelInspection = inPanel ? data : null;
-		currentHiscoreData = null;
-		hiscoreLookupState = data == null ? HiscoreLookupState.IDLE : HiscoreLookupState.LOADING;
-		currentHiscoreName = data != null ? normalizeName(data.getName()) : null;
+		previousExamine = previous == null ? null : data;
+		currentHiscoreData = previous == null ? null : previous.getHiscores();
+		if (previous != null)
+		{
+			hiscoreLookupState = currentHiscoreData == null ? HiscoreLookupState.UNAVAILABLE : HiscoreLookupState.READY;
+		}
+		else
+		{
+			hiscoreLookupState = data == null ? HiscoreLookupState.IDLE : HiscoreLookupState.LOADING;
+		}
+		currentHiscoreName = data != null && previous == null ? normalizeName(data.getName()) : null;
 		if (data != null && config.defaultTab() != PlayerExamineConfig.DefaultTab.RememberLast)
 		{
 			overlay.setSelectedTab(getDefaultTab());
@@ -822,12 +941,12 @@ public class PlayerExaminePlugin extends Plugin
 
 	private void clearCurrentData()
 	{
-		setCurrentData(null, false);
+		setCurrentData(null, false, null);
 	}
 
-	private void startHiscoreLookup(String name)
+	private void startHiscoreLookup(PlayerExamineData data)
 	{
-		String normalizedName = normalizeName(name);
+		String normalizedName = normalizeName(data.getName());
 		currentHiscoreName = normalizedName;
 
 		CachedHiscoreData cached = hiscoreCache.get(normalizedName);
@@ -841,10 +960,10 @@ public class PlayerExaminePlugin extends Plugin
 		currentHiscoreData = null;
 		hiscoreLookupState = HiscoreLookupState.LOADING;
 		long requestId = hiscoreLookupRequestId.incrementAndGet();
-		lookupHiscoreEndpoint(normalizedName, requestId, 0);
+		lookupHiscoreEndpoint(data, normalizedName, requestId, 0);
 	}
 
-	private void lookupHiscoreEndpoint(String normalizedName, long requestId, int endpointIndex)
+	private void lookupHiscoreEndpoint(PlayerExamineData data, String normalizedName, long requestId, int endpointIndex)
 	{
 		if (requestId != hiscoreLookupRequestId.get())
 		{
@@ -880,7 +999,7 @@ public class PlayerExaminePlugin extends Plugin
 			@Override
 			public void onFailure(Call call, IOException e)
 			{
-				lookupHiscoreEndpoint(normalizedName, requestId, endpointIndex + 1);
+				lookupHiscoreEndpoint(data, normalizedName, requestId, endpointIndex + 1);
 			}
 
 			@Override
@@ -890,7 +1009,7 @@ public class PlayerExaminePlugin extends Plugin
 				{
 					if (!response.isSuccessful() || response.body() == null)
 					{
-						lookupHiscoreEndpoint(normalizedName, requestId, endpointIndex + 1);
+						lookupHiscoreEndpoint(data, normalizedName, requestId, endpointIndex + 1);
 						return;
 					}
 
@@ -898,12 +1017,13 @@ public class PlayerExaminePlugin extends Plugin
 					PlayerHiscoreData parsed = parseHiscoreBody(HISCORE_BASES[endpointIndex], body);
 					if (parsed == null)
 					{
-						lookupHiscoreEndpoint(normalizedName, requestId, endpointIndex + 1);
+						lookupHiscoreEndpoint(data, normalizedName, requestId, endpointIndex + 1);
 						return;
 					}
 
 					clientThread.invoke(() ->
 					{
+						examineHistory.captureHiscores(normalizedName, data, parsed);
 						if (requestId != hiscoreLookupRequestId.get() || !normalizedName.equals(currentHiscoreName))
 						{
 							return;
@@ -1026,6 +1146,24 @@ public class PlayerExaminePlugin extends Plugin
 		{
 			mouseEvent.consume();
 			openInspector(data);
+			return mouseEvent;
+		}
+
+		if (showOverlayHistoryButton() && renderState.getHistoryButton().contains(localX, localY))
+		{
+			mouseEvent.consume();
+			overlay.toggleHistory(data);
+			return mouseEvent;
+		}
+
+		if (renderState.isShowingHistory())
+		{
+			mouseEvent.consume();
+			PlayerExamineData entry = renderState.getHistoryPlayerAt(localX, localY);
+			if (entry != null)
+			{
+				openPreviousExamine(entry, false);
+			}
 			return mouseEvent;
 		}
 

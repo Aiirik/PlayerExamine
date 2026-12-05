@@ -153,6 +153,51 @@ public interface PlayerExamineConfig extends Config
 		}
 	}
 
+	enum HistorySize
+	{
+		None(0),
+		Three(3),
+		Five(5),
+		Ten(10);
+
+		private final int limit;
+
+		HistorySize(int limit)
+		{
+			this.limit = limit;
+		}
+
+		public int getLimit()
+		{
+			return limit;
+		}
+
+		@Override
+		public String toString()
+		{
+			return limit == 0 ? "Disabled" : Integer.toString(limit);
+		}
+	}
+
+	enum SidePanelIconSize
+	{
+		Default(30),
+		Big(36),
+		Bigger(44);
+
+		private final int pixels;
+
+		SidePanelIconSize(int pixels)
+		{
+			this.pixels = pixels;
+		}
+
+		public int getPixels()
+		{
+			return pixels;
+		}
+	}
+
 	enum ValueHighlightThreshold
 	{
 		Off(0, "Off"),
@@ -450,6 +495,18 @@ public interface PlayerExamineConfig extends Config
 	}
 
 	@ConfigItem(
+		keyName = "overlayHistorySize",
+		name = "Overlay history button",
+		position = 7,
+		section = OVERLAY_SECTION,
+		description = "Show this many entries from the shared examine history in the overlay. Disabled hides the button."
+	)
+	default HistorySize overlayHistorySize()
+	{
+		return HistorySize.Five;
+	}
+
+	@ConfigItem(
 		keyName = "removeSidePanelTheme",
 		name = "Remove theme colors",
 		position = 0,
@@ -459,6 +516,54 @@ public interface PlayerExamineConfig extends Config
 	default boolean removeSidePanelTheme()
 	{
 		return false;
+	}
+
+	@ConfigItem(
+		keyName = "historySize",
+		name = "Examine history",
+		position = 1,
+		section = SIDE_PANEL_SECTION,
+		description = "Show this many entries from the shared examine history in the side panel. Disabled hides the button."
+	)
+	default HistorySize historySize()
+	{
+		return HistorySize.Five;
+	}
+
+	@ConfigItem(
+		keyName = "sidePanelGreenPrices",
+		name = "Green price text",
+		position = 2,
+		section = SIDE_PANEL_SECTION,
+		description = "Show the Grand Exchange amounts for items and totals in green in the side panel"
+	)
+	default boolean sidePanelGreenPrices()
+	{
+		return true;
+	}
+
+	@ConfigItem(
+		keyName = "sidePanelShowSlots",
+		name = "Show equipment slots",
+		position = 3,
+		section = SIDE_PANEL_SECTION,
+		description = "Show the equipment slot under each item name in the side panel"
+	)
+	default boolean sidePanelShowSlots()
+	{
+		return true;
+	}
+
+	@ConfigItem(
+		keyName = "sidePanelIconSize",
+		name = "Item icon size",
+		position = 4,
+		section = SIDE_PANEL_SECTION,
+		description = "Choose the size of equipment icons in the side panel"
+	)
+	default SidePanelIconSize sidePanelIconSize()
+	{
+		return SidePanelIconSize.Default;
 	}
 
 	@ConfigItem(
@@ -526,7 +631,7 @@ public interface PlayerExamineConfig extends Config
 	@ConfigItem(
 		keyName = "totalValueMode",
 		name = "Total value",
-		position = 7,
+		position = 8,
 		section = OVERLAY_SECTION,
 		description = "Show total equipment value at the bottom of the overlay and sidebar"
 	)
@@ -538,7 +643,7 @@ public interface PlayerExamineConfig extends Config
 	@ConfigItem(
 		keyName = "totalValueFormat",
 		name = "Value format",
-		position = 8,
+		position = 9,
 		section = OVERLAY_SECTION,
 		description = "Choose long, shortened, or combined totals for the overlay and sidebar"
 	)
@@ -562,7 +667,7 @@ public interface PlayerExamineConfig extends Config
 	@ConfigItem(
 		keyName = "hideNotVisibleSlots",
 		name = "Hide not visible slots",
-		position = 9,
+		position = 10,
 		section = OVERLAY_SECTION,
 		description = "Hide unavailable slots in the overlay and the ammo and ring note in the sidebar"
 	)

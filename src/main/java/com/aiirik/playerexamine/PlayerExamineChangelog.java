@@ -9,6 +9,7 @@ final class PlayerExamineChangelog
 
 	private static final List<String> CHANGES = Arrays.asList(
 			"Added a side panel inspector with default view and theme settings",
+			"Added session-only examine history",
 			"Updated support for RuneLite's long item prices");
 
 	private PlayerExamineChangelog()

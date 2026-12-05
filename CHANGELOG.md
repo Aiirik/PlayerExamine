@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.4.0 - Unreleased
+## 1.4.0 - 5 Dec 2026
 
 ### Features
 
@@ -8,6 +8,8 @@
 - Adds **Side panel view** to show or hide the arrow and inspector sidebar button.
 - Adds a default view selector under **Overlay** and an option to use RuneLite's neutral colors under **Side Panel**.
 - Adds **Clear** and **Examine self** to the sidebar, with native-size RuneScape fonts and borderless equipment icons.
+- Adds shared session-only examine history for the overlay and side panel, with separate visibility settings and limits of 3, 5, or 10 entries.
+- Adds side panel options for green GE prices, equipment slot labels, and three item icon sizes.
 
 ### Fixes
 

@@ -6,43 +6,20 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import net.runelite.api.Client;
-import net.runelite.api.HeadIcon;
 import net.runelite.api.Player;
 import net.runelite.api.PlayerComposition;
-import net.runelite.api.SkullIcon;
 import net.runelite.api.kit.KitType;
 
 public final class PlayerExamineData
 {
 	private final String name;
 	private final int combatLevel;
-	private final int team;
-	private final int skullIcon;
-	private final HeadIcon overheadIcon;
-	private final boolean friend;
-	private final boolean friendsChatMember;
-	private final boolean clanMember;
 	private final List<EquipmentEntry> equipment;
 
-	private PlayerExamineData(
-		String name,
-		int combatLevel,
-		int team,
-		int skullIcon,
-		HeadIcon overheadIcon,
-		boolean friend,
-		boolean friendsChatMember,
-		boolean clanMember,
-		List<EquipmentEntry> equipment)
+	private PlayerExamineData(String name, int combatLevel, List<EquipmentEntry> equipment)
 	{
 		this.name = name;
 		this.combatLevel = combatLevel;
-		this.team = team;
-		this.skullIcon = skullIcon;
-		this.overheadIcon = overheadIcon;
-		this.friend = friend;
-		this.friendsChatMember = friendsChatMember;
-		this.clanMember = clanMember;
 		this.equipment = Collections.unmodifiableList(equipment);
 	}
 
@@ -81,12 +58,6 @@ public final class PlayerExamineData
 		return new PlayerExamineData(
 			Objects.requireNonNullElse(player.getName(), "Unknown player"),
 			player.getCombatLevel(),
-			player.getTeam(),
-			player.getSkullIcon(),
-			player.getOverheadIcon(),
-			player.isFriend(),
-			player.isFriendsChatMember(),
-			player.isClanMember(),
 			equipment);
 	}
 
@@ -123,44 +94,9 @@ public final class PlayerExamineData
 		return combatLevel;
 	}
 
-	public int getTeam()
-	{
-		return team;
-	}
-
-	public int getSkullIcon()
-	{
-		return skullIcon;
-	}
-
-	public HeadIcon getOverheadIcon()
-	{
-		return overheadIcon;
-	}
-
-	public boolean isFriend()
-	{
-		return friend;
-	}
-
-	public boolean isFriendsChatMember()
-	{
-		return friendsChatMember;
-	}
-
-	public boolean isClanMember()
-	{
-		return clanMember;
-	}
-
 	public List<EquipmentEntry> getEquipment()
 	{
 		return equipment;
-	}
-
-	public boolean hasSkull()
-	{
-		return skullIcon != SkullIcon.NONE;
 	}
 
 	public static final class EquipmentEntry

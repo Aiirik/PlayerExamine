@@ -12,11 +12,14 @@ import java.awt.GridLayout;
 import java.awt.Point;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
+import java.util.List;
 import javax.swing.BorderFactory;
 import javax.swing.ImageIcon;
 import javax.swing.JButton;
 import javax.swing.JLabel;
+import javax.swing.JMenuItem;
 import javax.swing.JPanel;
+import javax.swing.JPopupMenu;
 import javax.swing.JScrollPane;
 import javax.swing.JToolTip;
 import javax.swing.ScrollPaneConstants;
@@ -36,9 +39,12 @@ public final class PlayerExaminePanel extends PluginPanel
 	private final ClientThread clientThread;
 	private final JButton clearButton = new JButton("Clear");
 	private final JButton examineSelfButton = new JButton("Examine self");
+	private final JButton historyButton = new JButton("History");
+	private final JPopupMenu historyMenu = new JPopupMenu();
 	private final InspectionLabel inspectionLabel = new InspectionLabel();
 	private final JScrollPane scrollPane = new JScrollPane();
 	private PanelFrame frame;
+	private List<PlayerExamineData> historyEntries = List.of();
 	private boolean refreshQueued;
 	private boolean refreshAgain;
 
@@ -71,6 +77,11 @@ public final class PlayerExaminePanel extends PluginPanel
 		scrollPane.setViewportView(content);
 		scrollPane.getViewport().setOpaque(false);
 		add(scrollPane, BorderLayout.CENTER);
+
+		historyButton.setEnabled(false);
+		historyButton.setVisible(plugin.isSidePanelHistoryEnabled());
+		historyButton.addActionListener(event -> showHistory());
+		add(historyButton, BorderLayout.SOUTH);
 	}
 
 	@Override
@@ -84,6 +95,7 @@ public final class PlayerExaminePanel extends PluginPanel
 		PlayerExamineData data = plugin.getPanelData();
 		clearButton.setEnabled(data != null);
 		examineSelfButton.setEnabled(plugin.canExamineSelf());
+		refreshHistory();
 		if (data == null)
 		{
 			setFrame(null);
@@ -129,6 +141,42 @@ public final class PlayerExaminePanel extends PluginPanel
 				});
 			}
 		});
+	}
+
+	private void refreshHistory()
+	{
+		List<PlayerExamineData> entries = plugin.getSidePanelExamineHistory();
+		boolean visible = plugin.isSidePanelHistoryEnabled();
+		boolean enabled = visible && plugin.canExamineSelf() && !entries.isEmpty();
+		historyButton.setVisible(visible);
+		historyButton.setEnabled(enabled);
+		if (!enabled || !historyEntries.equals(entries))
+		{
+			historyMenu.setVisible(false);
+			historyMenu.removeAll();
+			historyEntries = entries;
+		}
+	}
+
+	private void showHistory()
+	{
+		refreshHistory();
+		if (!historyButton.isEnabled())
+		{
+			return;
+		}
+		historyMenu.removeAll();
+		for (PlayerExamineData data : historyEntries)
+		{
+			JMenuItem player = new JMenuItem(data.getName());
+			player.addActionListener(event ->
+			{
+				scrollPane.getViewport().setViewPosition(new Point());
+				plugin.openPreviousExamine(data, true);
+			});
+			historyMenu.add(player);
+		}
+		historyMenu.show(historyButton, 0, -historyMenu.getPreferredSize().height);
 	}
 
 	private void setFrame(PanelFrame frame)
