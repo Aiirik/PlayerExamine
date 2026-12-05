@@ -19,6 +19,7 @@ Player Examine turns player examines into a compact, configurable overlay for ch
 
 - Adds a right-click `Examine` option for other players
 - Opens a movable overlay after examining a player
+- Moves the current examine into the Player Examine sidebar with the bottom-right arrow. The sidebar shows equipped items in themed rows with icons, slot names, and GE and HA prices. The top-right arrow closes the sidebar panel and restores the overlay. Turn off `Panel view` to hide the overlay arrow and inspector toolbar button.
 - Supports `Visual`, `List`, and `Hybrid` equipment layouts
 - Supports an optional stats tab with visual or list-style display
 - Shows item hover tooltips with GE value, HA value, equipment bonuses, compare deltas, and optional wiki links

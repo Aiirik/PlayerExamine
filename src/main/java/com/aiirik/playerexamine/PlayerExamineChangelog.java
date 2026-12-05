@@ -5,10 +5,10 @@ import java.util.List;
 
 final class PlayerExamineChangelog
 {
-	static final String VERSION = "1.4.0";
+	static final String VERSION = "1.5.0";
 
 	private static final List<String> CHANGES = Arrays.asList(
-			"Fixed compatibility with RuneLite's long item price API");
+			"Added Panel view to move an examine to the RuneLite sidebar");
 
 	private PlayerExamineChangelog()
 	{

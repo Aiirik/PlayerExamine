@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.5.0 - Unreleased
+
+### Features
+
+- Adds a bottom-right arrow to move the current examine to the Player Examine sidebar. The sidebar keeps your selected tab and shows equipment in themed rows with item icons, slot names, GE and HA prices, tooltips, and wiki links.
+- Adds the `Panel view` setting to show or hide the arrow and inspector sidebar button.
+
+### Fixes
+
+- Makes wiki clicks follow the visible equipment rows in the List and Hybrid layouts.
+
 ## 1.4.0 - 1 Oct 2026
 
 ### Fixes

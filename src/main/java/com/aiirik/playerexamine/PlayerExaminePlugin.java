@@ -3,6 +3,7 @@ package com.aiirik.playerexamine;
 import com.aiirik.playerexamine.model.PlayerExamineData;
 import com.aiirik.playerexamine.model.PlayerHiscoreData;
 import com.aiirik.playerexamine.overlay.PlayerExamineOverlay;
+import com.aiirik.playerexamine.ui.PlayerExaminePanel;
 import com.aiirik.playerexamine.ui.PlayerExamineThemePanel;
 import com.google.gson.Gson;
 import com.google.gson.JsonElement;
@@ -28,6 +29,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
 import javax.inject.Inject;
 import javax.inject.Provider;
+import javax.swing.SwingUtilities;
 import okhttp3.Call;
 import okhttp3.Callback;
 import okhttp3.HttpUrl;
@@ -41,11 +43,13 @@ import net.runelite.api.Point;
 import net.runelite.api.Player;
 import net.runelite.api.MenuAction;
 import net.runelite.api.events.GameStateChanged;
+import net.runelite.api.events.GameTick;
 import net.runelite.api.events.MenuOptionClicked;
 import net.runelite.client.chat.ChatMessageManager;
 import net.runelite.client.chat.QueuedMessage;
 import net.runelite.client.callback.ClientThread;
 import net.runelite.client.config.ConfigManager;
+import net.runelite.client.config.RuneLiteConfig;
 import net.runelite.client.events.ConfigChanged;
 import net.runelite.client.events.ProfileChanged;
 import net.runelite.client.eventbus.EventBus;
@@ -126,6 +130,11 @@ public class PlayerExaminePlugin extends Plugin
 	private boolean applyingNamedTheme;
 	private PlayerExamineThemePanel themePanel;
 	private NavigationButton navigationButton;
+	private volatile boolean running;
+	private volatile boolean loggedIn;
+	private volatile PlayerExamineData panelInspection;
+	private PlayerExaminePanel inspectorPanel;
+	private NavigationButton inspectorNavigation;
 	private final AtomicLong hiscoreLookupRequestId = new AtomicLong();
 	private final Map<String, CachedHiscoreData> hiscoreCache = new ConcurrentHashMap<>();
 	private final MouseAdapter mouseAdapter = new MouseAdapter()
@@ -152,17 +161,26 @@ public class PlayerExaminePlugin extends Plugin
 	@Override
 	protected void startUp()
 	{
+		running = true;
 		overlayManager.add(overlay);
 		menuManager.get().addPlayerMenuItem(EXAMINE_OPTION);
 		mouseManager.registerMouseListener(mouseAdapter);
 		updateThemePanelNavigation();
 		overlay.setSelectedTab(PlayerExamineOverlay.OverlayTab.EQUIPMENT);
+		updateInspectorNavigation();
+		clientThread.invoke(() ->
+		{
+			loggedIn = client.getGameState() == GameState.LOGGED_IN;
+			refreshInspector();
+		});
 		log.debug("Player Examine started");
 	}
 
 	@Override
 	protected void shutDown()
 	{
+		running = false;
+		updateInspectorNavigation();
 		if (navigationButton != null)
 		{
 			clientToolbar.removeNavigation(navigationButton);
@@ -179,7 +197,9 @@ public class PlayerExaminePlugin extends Plugin
 	@Subscribe
 	public void onGameStateChanged(GameStateChanged event)
 	{
-		if (event.getGameState() == GameState.LOGGED_IN)
+		boolean wasLoggedIn = loggedIn;
+		loggedIn = event.getGameState() == GameState.LOGGED_IN;
+		if (loggedIn)
 		{
 			PlayerExamineUpdateNotice.announceIfNeeded(
 				configManager,
@@ -189,7 +209,31 @@ public class PlayerExaminePlugin extends Plugin
 		}
 		else if (shouldClearCurrentData(event.getGameState()))
 		{
-			setCurrentData(null);
+			clearCurrentData();
+		}
+		if (loggedIn != wasLoggedIn)
+		{
+			refreshInspector();
+		}
+	}
+
+	@Subscribe
+	public void onGameTick(GameTick event)
+	{
+		// RuneLite loads and refreshes item prices and stats asynchronously.
+		if (isInspectionInPanel() && client.getTickCount() % 5 == 0)
+		{
+			refreshInspector();
+		}
+	}
+
+	@Subscribe
+	public void onProfileChanged(ProfileChanged event)
+	{
+		updateInspectorNavigation();
+		if (isInspectionInPanel())
+		{
+			refreshInspector();
 		}
 	}
 
@@ -198,7 +242,21 @@ public class PlayerExaminePlugin extends Plugin
 	{
 		if (!PlayerExamineConfig.CONFIG_GROUP.equals(event.getGroup()))
 		{
+			if (RuneLiteConfig.GROUP_NAME.equals(event.getGroup()) && isInspectionInPanel())
+			{
+				refreshInspector();
+			}
 			return;
+		}
+
+		if ("panelView".equals(event.getKey()))
+		{
+			updateInspectorNavigation();
+			return;
+		}
+		if (isInspectionInPanel())
+		{
+			refreshInspector();
 		}
 
 		if ("enableColorSharingPanel".equals(event.getKey()))
@@ -256,6 +314,120 @@ public class PlayerExaminePlugin extends Plugin
 			clearActiveSidePanelTheme();
 		}
 		eventBus.post(new ProfileChanged());
+	}
+
+	private void updateInspectorNavigation()
+	{
+		SwingUtilities.invokeLater(this::syncInspectorNavigation);
+	}
+
+	private void syncInspectorNavigation()
+	{
+		if (!running || !config.panelView())
+		{
+			panelInspection = null;
+			if (inspectorNavigation != null)
+			{
+				clientToolbar.removeNavigation(inspectorNavigation);
+				inspectorNavigation = null;
+				inspectorPanel = null;
+			}
+			return;
+		}
+		if (inspectorNavigation == null)
+		{
+			inspectorPanel = new PlayerExaminePanel(this, overlay, clientThread);
+			inspectorNavigation = NavigationButton.builder()
+				.tooltip("Player Examine Inspector")
+				.icon(createInspectorIcon())
+				.panel(inspectorPanel)
+				.priority(7)
+				.build();
+			clientToolbar.addNavigation(inspectorNavigation);
+		}
+	}
+
+	private void refreshInspector()
+	{
+		SwingUtilities.invokeLater(() ->
+		{
+			if (inspectorPanel != null)
+			{
+				inspectorPanel.refresh();
+			}
+		});
+	}
+
+	private void openInspector(PlayerExamineData data)
+	{
+		SwingUtilities.invokeLater(() ->
+		{
+			syncInspectorNavigation();
+			// ClientToolbar queues navigation registration on the EDT.
+			SwingUtilities.invokeLater(() ->
+			{
+				if (running && currentData == data && config.panelView() && inspectorNavigation != null)
+				{
+					panelInspection = data;
+					clientToolbar.openPanel(inspectorNavigation);
+					inspectorPanel.refresh();
+				}
+			});
+		});
+	}
+
+	public void returnToOverlay(PlayerExamineData data)
+	{
+		assert SwingUtilities.isEventDispatchThread() : "must be on EDT";
+		if (data != null && getPanelData() == data && inspectorPanel != null && inspectorPanel.isShowing())
+		{
+			panelInspection = null;
+			clientToolbar.openPanel(null);
+			inspectorPanel.refresh();
+		}
+	}
+
+	public boolean canExamineSelf()
+	{
+		return running && loggedIn;
+	}
+
+	public void examineSelfInPanel()
+	{
+		clientThread.invoke(() ->
+		{
+			if (!canExamineSelf() || !config.panelView())
+			{
+				return;
+			}
+			Player localPlayer = client.getLocalPlayer();
+			if (localPlayer != null)
+			{
+				examinePlayer(localPlayer, true);
+			}
+		});
+	}
+
+	public void clearInspector()
+	{
+		clientThread.invoke(() ->
+		{
+			if (isInspectionInPanel())
+			{
+				clearCurrentData();
+			}
+		});
+	}
+
+	public boolean isInspectionInPanel()
+	{
+		return getPanelData() != null;
+	}
+
+	public PlayerExamineData getPanelData()
+	{
+		PlayerExamineData data = panelInspection;
+		return data != null && data == currentData && running && config.panelView() ? data : null;
 	}
 
 	private void updateThemePanelNavigation()
@@ -499,6 +671,22 @@ public class PlayerExaminePlugin extends Plugin
 		return image;
 	}
 
+	private static BufferedImage createInspectorIcon()
+	{
+		BufferedImage image = new BufferedImage(16, 16, BufferedImage.TYPE_INT_ARGB);
+		Graphics2D graphics = image.createGraphics();
+		graphics.setColor(new Color(31, 24, 17));
+		graphics.fillRoundRect(1, 1, 14, 14, 4, 4);
+		graphics.setColor(new Color(118, 94, 60));
+		graphics.drawRoundRect(1, 1, 13, 13, 4, 4);
+		graphics.setColor(new Color(235, 226, 193));
+		graphics.drawLine(4, 7, 11, 7);
+		graphics.drawLine(11, 7, 8, 4);
+		graphics.drawLine(11, 7, 8, 10);
+		graphics.dispose();
+		return image;
+	}
+
 	private static boolean shouldClearCurrentData(GameState gameState)
 	{
 		return gameState == GameState.LOGIN_SCREEN
@@ -527,8 +715,13 @@ public class PlayerExaminePlugin extends Plugin
 			return;
 		}
 
-		PlayerExamineData data = PlayerExamineData.from(examinedPlayer, client);
-		setCurrentData(data);
+		examinePlayer(examinedPlayer, false);
+	}
+
+	private void examinePlayer(Player player, boolean inPanel)
+	{
+		PlayerExamineData data = PlayerExamineData.from(player, client);
+		setCurrentData(data, inPanel);
 		startHiscoreLookup(data.getName());
 	}
 
@@ -558,10 +751,12 @@ public class PlayerExaminePlugin extends Plugin
 		return hiscoreLookupState;
 	}
 
-	private void setCurrentData(PlayerExamineData data)
+	private void setCurrentData(PlayerExamineData data, boolean inPanel)
 	{
+		boolean wasInPanel = panelInspection != null;
 		hiscoreLookupRequestId.incrementAndGet();
 		currentData = data;
+		panelInspection = inPanel ? data : null;
 		currentHiscoreData = null;
 		hiscoreLookupState = data == null ? HiscoreLookupState.IDLE : HiscoreLookupState.LOADING;
 		currentHiscoreName = data != null ? normalizeName(data.getName()) : null;
@@ -572,6 +767,10 @@ public class PlayerExaminePlugin extends Plugin
 		if (data != null)
 		{
 			overlay.markOpened();
+		}
+		if (wasInPanel || inPanel)
+		{
+			refreshInspector();
 		}
 	}
 
@@ -584,8 +783,7 @@ public class PlayerExaminePlugin extends Plugin
 
 	private void clearCurrentData()
 	{
-		setCurrentData(null);
-		currentHiscoreName = null;
+		setCurrentData(null, false);
 	}
 
 	private void startHiscoreLookup(String name)
@@ -621,6 +819,10 @@ public class PlayerExaminePlugin extends Plugin
 				if (requestId == hiscoreLookupRequestId.get() && normalizedName.equals(currentHiscoreName))
 				{
 					hiscoreLookupState = HiscoreLookupState.UNAVAILABLE;
+					if (isInspectionInPanel())
+					{
+						refreshInspector();
+					}
 				}
 			});
 			return;
@@ -671,6 +873,10 @@ public class PlayerExaminePlugin extends Plugin
 						currentHiscoreData = parsed;
 						hiscoreLookupState = HiscoreLookupState.READY;
 						hiscoreCache.put(normalizedName, new CachedHiscoreData(parsed));
+						if (isInspectionInPanel())
+						{
+							refreshInspector();
+						}
 					});
 				}
 			}
@@ -742,14 +948,14 @@ public class PlayerExaminePlugin extends Plugin
 	private MouseEvent handleOverlayMouseEvent(MouseEvent mouseEvent)
 	{
 		PlayerExamineData data = currentData;
-		if (data == null || mouseEvent == null)
+		if (data == null || mouseEvent == null || isInspectionInPanel())
 		{
 			return mouseEvent;
 		}
 
 		java.awt.Rectangle overlayBounds = overlay.getBounds();
 		PlayerExamineOverlay.RenderState renderState = overlay.getRenderState();
-		if (overlayBounds == null || renderState == null || renderState.isEmpty() || !overlayBounds.contains(mouseEvent.getPoint()))
+		if (overlayBounds == null || !renderState.isFor(data) || !overlayBounds.contains(mouseEvent.getPoint()))
 		{
 			return mouseEvent;
 		}
@@ -762,8 +968,7 @@ public class PlayerExaminePlugin extends Plugin
 		int localX = mouseEvent.getX() - overlayBounds.x;
 		int localY = mouseEvent.getY() - overlayBounds.y;
 
-		PlayerExamineOverlay.RenderState overlayState = overlay.getRenderState();
-		PlayerExamineOverlay.OverlayTab tab = overlayState.getTabAt(localX, localY);
+		PlayerExamineOverlay.OverlayTab tab = renderState.getTabAt(localX, localY);
 		if (tab != null)
 		{
 			mouseEvent.consume();
@@ -771,16 +976,23 @@ public class PlayerExaminePlugin extends Plugin
 			return mouseEvent;
 		}
 
-		if (overlayState.getCloseButton().contains(localX, localY))
+		if (renderState.getCloseButton().contains(localX, localY))
 		{
 			mouseEvent.consume();
 			clearCurrentData();
 			return mouseEvent;
 		}
 
-		if (config.openWikiOnItemClick() && overlayState.getSelectedTab() == PlayerExamineOverlay.OverlayTab.EQUIPMENT)
+		if (config.panelView() && renderState.getPanelButton().contains(localX, localY))
 		{
-			PlayerExamineOverlay.SlotState slot = overlayState.getSlotAt(localX, localY);
+			mouseEvent.consume();
+			openInspector(data);
+			return mouseEvent;
+		}
+
+		if (config.openWikiOnItemClick())
+		{
+			PlayerExamineOverlay.SlotState slot = renderState.getSlotAt(localX, localY);
 			if (slot != null && slot.getEntry() != null && slot.getEntry().hasItem())
 			{
 				mouseEvent.consume();

@@ -398,6 +398,18 @@ public interface PlayerExamineConfig extends Config
 	}
 
 	@ConfigItem(
+		keyName = "panelView",
+		name = "Panel view",
+		position = 6,
+		section = OVERLAY_SECTION,
+		description = "Show an arrow that moves the current examine into the Player Examine sidebar"
+	)
+	default boolean panelView()
+	{
+		return true;
+	}
+
+	@ConfigItem(
 		keyName = "overlayTransparency",
 		name = "Overlay transparency",
 		position = 90,
@@ -464,7 +476,7 @@ public interface PlayerExamineConfig extends Config
 		name = "Total value",
 		position = 7,
 		section = OVERLAY_SECTION,
-		description = "Show total equipment value in the overlay footer"
+		description = "Show total equipment value at the bottom of the overlay and sidebar"
 	)
 	default TotalValueMode totalValueMode()
 	{
@@ -476,7 +488,7 @@ public interface PlayerExamineConfig extends Config
 		name = "Value format",
 		position = 8,
 		section = OVERLAY_SECTION,
-		description = "Choose long, shortened, or combined total value text in the overlay footer"
+		description = "Choose long, shortened, or combined totals for the overlay and sidebar"
 	)
 	default TotalValueFormat totalValueFormat()
 	{
@@ -500,7 +512,7 @@ public interface PlayerExamineConfig extends Config
 		name = "Hide not visible slots",
 		position = 0,
 		section = OVERLAY_SECTION,
-		description = "Hide slots marked Not visible from examine in default, list, and hybrid modes"
+		description = "Hide unavailable slots in the overlay and the ammo and ring note in the sidebar"
 	)
 	default boolean hideNotVisibleSlots()
 	{
@@ -524,7 +536,7 @@ public interface PlayerExamineConfig extends Config
 		name = "Show GE value",
 		position = 1,
 		section = ITEM_INFO_SECTION,
-		description = "Show the item grand exchange value in tooltips"
+		description = "Show the item Grand Exchange value in tooltips and sidebar rows"
 	)
 	default boolean showGeValue()
 	{
@@ -536,7 +548,7 @@ public interface PlayerExamineConfig extends Config
 		name = "Show HA value",
 		position = 2,
 		section = ITEM_INFO_SECTION,
-		description = "Show the item high alchemy value in tooltips"
+		description = "Show the item high alchemy value in tooltips and sidebar rows"
 	)
 	default boolean showHaValue()
 	{
@@ -572,7 +584,7 @@ public interface PlayerExamineConfig extends Config
 		name = "Value format",
 		position = 3,
 		section = ITEM_INFO_SECTION,
-		description = "Choose long, shortened, or combined GE and HA values in item hover tooltips"
+		description = "Choose long, shortened, or combined GE and HA prices in tooltips and sidebar rows"
 	)
 	default TotalValueFormat itemValueFormat()
 	{
